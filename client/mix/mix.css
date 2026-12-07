@@ -1,0 +1,41 @@
+html, body { margin: 0; overflow: hidden; background: #cdcdcd; }
+#layers { isolation: isolate; }
+#layers iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#native-layer { pointer-events: none; }
+
+/* On top of an opaque frame, 50% alpha gives both sources equal weight. */
+[data-view="mix"] #native-layer { opacity: .5; }
+@supports (mix-blend-mode: plus-lighter) {
+    [data-view="mix"] #wasm-layer { opacity: .5; }
+    [data-view="mix"] #native-layer { mix-blend-mode: plus-lighter; }
+}
+[data-view="wasm"] #native-layer, [data-view="native"] #wasm-layer { opacity: 0; }
+
+#controls {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 24;
+    display: flex;
+    gap: 3px;
+    padding: 4px;
+    border-radius: 6px;
+    background: #242424e8;
+}
+#controls button {
+    appearance: none;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: #fff;
+    padding: 5px 7px;
+    font: 600 12px system-ui, sans-serif;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+}
+#controls button[aria-pressed="true"] { background: #eee; color: #242424; }
+@media (pointer: coarse) {
+    #controls { right: 50%; transform: translateX(50%); width: max-content; max-width: calc(100% - 16px); }
+    #controls button { min-height: 44px; }
+}

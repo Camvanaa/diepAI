@@ -1,0 +1,35 @@
+# 线上车型与 1v1 观战交接（2026-12-06）
+
+此次只更新上海和欧服。车型来自 [Camvanaa/diepcustom `8c554ab`](https://github.com/Camvanaa/diepcustom/tree/8c554ab4fbb0a65992b68c73502094f6f594e096)。**不移植快照的全局数值公式、物理、地图或模式。** 下表为两服当前行为。
+
+| 范围 | 改动 |
+|---|---|
+| 新车型 | ID 56–73，共 18 辆，仅 `sandbox` 可用。17 辆在沙盒升级树里；Pounder 不接树，可在沙盒用 `bot_me`、`game_set_tank` 或 H 选择。FFA、普通 1v1 和 Spec 1v1 保留旧升级树。Shotgun、Flame Thrower 的原特殊版不变。 |
+| Overtrapper (33) | 基础血量 50 → 72；两炮无人机各 1 → 2，可手控；无人机伤害系数 0.70 → 0.72、血量系数 1.4 → 2。陷阱炮不变。 |
+| Auto Smasher (50) | 基础血量 50 → 120、移速系数 1 → 1.325，换双自动炮；装填和弹速加点上限 10 → 0，其余加点上限不变。 |
+| 观战 | 普通 1v1 和上海 Spec 1v1：观战端看到真人一侧是蓝色，AI 仍是红色。只改发给观战端的颜色，不改队伍、视野、碰撞或参赛者视角。具有专用颜色的弹种保留颜色。 |
+
+新车的自动炮、火箭无人机、分裂、毒伤和减速沿用本机引擎的碰撞和加点机制。Cell 用左键发出分裂体；快照写的 H 并未连到分裂，本地继续保留 H 的原权限规则。场内部件由服务端同步；升级菜单的 Auto Smasher 双炮、Mega Smasher 护甲和 Cell 外壳由 [`bot/client/tank-previews.js`](bot/client/tank-previews.js) 绘制。
+
+## 沙盒限定（2026-12-07 已上线）
+
+- 对照上游基线 `fabf3af` 和当时的线上包 `07c29444`：1v1 允许表由旧升级树生成，但首发让它读到了扩展后的全局表。现在仅对 `gamemode === "sandbox"` 使用新分支，不能用 Sandbox 基类判断（1v1 也继承它）。服务端在升级和各个换车入口执行同一限制。
+- `/api/tanks` 仍保留 72 个车型定义，避免改变客户端升级包的编码。公共 `upgrades` 恢复旧树；客户端只在实际连接沙盒时采用 `sandboxUpgrades` 并显示 `sandboxOnly` 车型。
+- 发布此修订需配套替换 `server.js` 和根站 `client/loader.js`；有部署 Native 或 `/mix` 的站点同时重建对应前端。只换后端能限制选车，但旧客户端看不到沙盒的新升级卡片。`diepcustom/` 的加载器改动保存在 [`patches/diepcustom-local.diff`](patches/diepcustom-local.diff)。
+- 本地验证：`node tools/live-tank-modes-check.mjs SERVER_JS DEFAULT_DPOL SPEC_DPOL`。使用回环测试服检验沙盒、FFA、普通 1v1 和 Spec 1v1 的车型数据及真实换车行为，不会运行胜率评估或训练。另用 Chrome 确认 WASM 和 Native 都会在大厅切换房间后更新升级菜单：沙盒显示 Glacier，1v1 不显示，旧车型 Overseer 在两边正常显示。
+- 发布：北京时间 15:53:48 欧服（`sandbox-tanks-00d0317995b4`）、15:56:54 上海服（`sandbox-tanks-f81df591ea5b`）。两服均在空服时只替换 `app/server.js` 和 `app/client/loader.js`。上海把沙盒限定叠加到毒伤反馈包 `75afa50b1e50`，现有 Native 和 `/mix` 已包含沙盒选车逻辑，未覆盖触屏前端。两服公网房间列表、车型数据及加载器校验通过，默认模型与信念权重不变。
+- 回滚：在对应主机的 `/opt/diep-game/releases/<发布名>/previous/` 备份中核对哈希，空服时成对原子换回 `app/server.js` 和 `app/client/loader.js`，再重启 `diep-game`。上海回滚到 `75afa50b1e50`，保留此前的毒伤反馈与触屏更新。
+
+## 训练和评估：后续也保持原样
+
+- 用户确认两辆改动车不构成 Overlord 的本质威胁，本次**不重新评估胜率、不跑回归、不重训**。后续常规训练不需针对两车这次改动更新对手、配点、课程或权重。
+- 新车是沙盒玩法，**现在和以后都不加入训练车池、脚本对手、Fleet/Spec AI 选车或真人录像训练样本**。`bot_me … model …` 不支持新车；原观测仍使用已有的 `Other`，不增加分类槽位。原有 Fleet/Spec 条目不增不减。
+- `env/`、`train/` 和基础引擎坦克表保持原样。`bot/game/tank-pack.cjs` 建立独立的线上表；训练端的 `ROSTER`、Fleet 顺序和观测布局继续读未改动的基础表。合回源码时也要保留这个边界，**不要把新车并进共用的 `diepcustom/src/Const/TankDefinitions.json`**。
+
+## 构建与回滚
+
+- 配置在 [`bot/game/tank-pack.cjs`](bot/game/tank-pack.cjs)，新弹种、炮塔和观战颜色在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。[`tools/build-live-tanks.mjs`](tools/build-live-tanks.mjs) 默认从原生产包 `07c294441e1815d6b9cfbe39b9c63d1f2af35e125bc98e896588e1af63277381` 重建上海合并包；工作区的普通构建缺线上 v5 接线，不能覆盖生产。更新毒伤预测时用 `node tools/build-live-tanks.mjs CURRENT_SHANGHAI_SERVER OUTPUT_SERVER --poison-only`，该模式核对已发布基线并保留当前车型规则。如需重装欧服同版，请用该服发布目录存档，不要误装上海合并包。
+- 服务端重建：`node tools/build-live-tanks.mjs BASE_SERVER_JS OUTPUT_SERVER_JS`。首发只替换 `app/server.js`，两服空闲后使用同一产物。不更改 systemd、代理、模型文件或既有录像。
+- 发布目录 `/opt/diep-game/releases/live-tanks-5a86713aab41/` 内保留新包 `server.js` 和原包 `previous.js`。回滚只需在空服窗口核对哈希，将 `previous.js` 原子换回 `app/server.js` 并重启 `diep-game`，无需回滚模型。
+- 2026-12-06 北京时间 13:39:06（EU）/ 13:39:08（上海）上线。同一 SHA-256 `5a86713aab4175a5817c987408f0ce8b6a8fbfaa9ccb3edcf601291d3f45fcf8`，两服健康检查和 `/api/tanks`（72 项，含 18 辆新车）确认通过；默认模型哈希没变。以后若复用锁定旧 `server.js` 哈希的模型发布脚本，应核对并更新它的基线哈希，不要为了通过校验回退服务端。
+- 13:47（北京）两服热更升级卡片预览，只替换 `app/client/config.js`，未重启。打包时 `tools/deploy-game.sh` 会把 `bot/client/tank-previews.js` 追加到原 `diepcustom/client/config.js`。两服入口已返回相同的新文件，SHA-256 `e5449c7af93aa3f21b057097d2192f62d71c1257bd321026755ed3c6c4c4f7c8`。前端如需单独回滚，原文件在 `/opt/diep-game/releases/client-previews-e5449c7af93a/previous-config.js`，只需原子换回静态文件。

@@ -1,0 +1,103 @@
+# diepcustom + Overlord AI on a plain IP and port (no domain, no TLS): GAME_HOST=... tools/deploy-game.sh nginx PORT
+# writes this with @PORT@ replaced. Static client files come straight from disk; /api/ and the game
+# WebSockets (/sandbox, /ffa, /duel1, ...) go to node on 127.0.0.1:8091 (systemd unit diep-game).
+
+map $http_upgrade $diepai_connection {
+    default upgrade;
+    ''      close;
+}
+limit_conn_zone $binary_remote_addr zone=diepai_conn:1m;
+limit_req_zone $binary_remote_addr zone=diepai_req:1m rate=10r/s;
+
+server {
+    listen @PORT@ default_server;
+    listen [::]:@PORT@ default_server;
+    server_name _;
+
+    client_max_body_size 16k;
+    add_header X-Content-Type-Options nosniff always;
+    limit_conn diepai_conn 12;
+
+    gzip on;
+    gzip_types application/javascript application/json text/css;
+
+    root /opt/diep-game/app/client;
+
+    # The Native home is released independently of the game server package.
+    location = / {
+        root /opt/diep-game/native-home;
+        try_files /index.html =404;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+    location ~ ^/app\.js(\.map)?$ {
+        root /opt/diep-game/native-home;
+        try_files $uri =404;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+    location ~ ^/(loader|input|dma|config)\.js$ {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+    # Third-party client assets served locally (deploy/vendor/README.md).
+    location ~ ^/(wail\.min\.js|fonts\.css|ubuntu-700-latin\.woff2|icon\.png)$ {
+        add_header Cache-Control "public, max-age=86400" always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # Old standalone WASM, sharing the origin-correct config with the comparison.
+    location = /static {
+        return 302 /static/$is_args$args;
+    }
+    location = /static/ {
+        root /opt/diep-game/mix;
+        try_files /legacy.html =404;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # WASM/native comparison is installed independently of the game app.
+    location = /mix {
+        return 302 /mix/$is_args$args;
+    }
+    location = /mix/ {
+        root /opt/diep-game;
+        try_files /mix/index.html =404;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+    location ^~ /mix/ {
+        root /opt/diep-game;
+        try_files $uri =404;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    location /api/ {
+        limit_req zone=diepai_req burst=40 nodelay;
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:8091;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    # Game WebSockets: the gamemode is the path.
+    location ~ ^/[a-z0-9]+$ {
+        if ($http_upgrade = "") { return 404; }
+        proxy_pass http://127.0.0.1:8091;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $diepai_connection;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+    }
+
+    location / {
+        return 404;
+    }
+}

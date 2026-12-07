@@ -1,0 +1,97 @@
+# Local edits to diepcustom (separate git clone, upstream main @ fabf3af). Apply in diepcustom/: git apply ../patches/diepcustom-local.diff
+diff --git a/client/loader.js b/client/loader.js
+index 94e5a9c..eed2d4f 100644
+--- a/client/loader.js
++++ b/client/loader.js
+@@ -54,2 +54,3 @@ Module.tankDefinitions = null;
+ Module.tankDefinitionsTable = null;
++Module.sandboxTanks = false;
+
+@@ -190,2 +191,3 @@ Module.getTankDefinition = tankId => {
+     if(!Module.tankDefinitions) return 0;
++    if(!Module.sandboxTanks && Module.tankDefinitions[tankId]?.sandboxOnly) return 0;
+     if(!Module.tankDefinitionsTable) Module.loadTankDefinitions(); // load tankdefs dynmically when requested
+@@ -197,2 +199,21 @@ Module.getCommand = cmdIdPtr => COMMANDS_LOOKUP[$(cmdIdPtr).cstr] || 0;
+
++// Relink the existing structs on room switches. Keep their addresses and the
++// total tank count stable: the latter is part of the upgrade packet encoding.
++Module.applyTankMode = () => {
++    if(!Module.tankDefinitionsTable) return;
++    let lastPtr = MOD_CONFIG.memory.tankDefinitions;
++    for(const tank of Module.tankDefinitions) {
++        if(!tank || (tank.sandboxOnly && !Module.sandboxTanks)) continue;
++        const ptr = Module.tankDefinitionsTable[tank.id];
++        $(lastPtr).i32 = ptr;
++        lastPtr = ptr;
++        if(tank.sandboxUpgrades) {
++            const upgrades = new $Vector(ptr + 40, "u32", 4);
++            if(upgrades.start) upgrades.destroy();
++            upgrades.push(...(Module.sandboxTanks ? tank.sandboxUpgrades : tank.upgrades));
++        }
++    }
++    $(lastPtr).i32 = 0;
++};
++
+ Module.loadTankDefinitions = () => {
+@@ -221,3 +242,3 @@ Module.loadTankDefinitions = () => {
+             { offset: 28, type: "cstr", value: tank.upgradeMessage.toString() || "" },
+-            { offset: 40, type: "vector", value: { type: "u32", typeSize: 4, entries: tank.upgrades || [] } },
++            { offset: 40, type: "vector", value: { type: "u32", typeSize: 4, entries: tank.sandboxUpgrades ? [] : (tank.upgrades || []) } },
+             { offset: 52, type: "vector", value: { type: "struct", typeSize: 100, entries: barrels } },
+@@ -235,3 +256,2 @@ Module.loadTankDefinitions = () => {
+     Module.tankDefinitionsTable = new Array(Module.tankDefinitions.length).fill(0); // clear memory
+-    let lastPtr = MOD_CONFIG.memory.tankDefinitions;
+     for(const tank of Module.tankDefinitions) {
+@@ -240,8 +260,7 @@ Module.loadTankDefinitions = () => {
+         Module.HEAPU8.subarray(ptr, ptr + 244).fill(0);
+-        $(lastPtr).i32 = ptr;
+         writeTankDef(ptr, tank);
+         Module.tankDefinitionsTable[tank.id] = ptr;
+-        lastPtr = ptr;
+     }
+
++    Module.applyTankMode();
+     $(MOD_CONFIG.memory.tankDefinitionsCount).i32 = Module.tankDefinitions.filter(e => Boolean(e)).length; // tankId xor based off this
+@@ -1311,3 +1330,9 @@ class ASMConsts {
+         const url = Module.UTF8ToString(urlPtr);
+-        const ws = new WebSocket(`ws${location.protocol.slice(4)}//${location.host}/${url.slice(5, url.length - 4)}`);
++        const gamemode = url.slice(5, url.length - 4);
++        const ws = new WebSocket(`ws${location.protocol.slice(4)}//${location.host}/${gamemode}`);
++        const sandbox = gamemode === "sandbox";
++        if(Module.sandboxTanks !== sandbox) {
++            Module.sandboxTanks = sandbox;
++            Module.applyTankMode();
++        }
+         ws.binaryType = "arraybuffer";
+diff --git a/src/Const/Commands.ts b/src/Const/Commands.ts
+index 3071944..a8e9fd9 100644
+--- a/src/Const/Commands.ts
++++ b/src/Const/Commands.ts
+@@ -46,6 +46,7 @@ import Triangle from "../Entity/Shape/Triangle";
+ import AutoTurret from "../Entity/Tank/AutoTurret";
+ import Bullet from "../Entity/Tank/Projectile/Bullet";
+ import TankBody from "../Entity/Tank/TankBody";
++import SandboxArena from "../Gamemodes/Sandbox";
+ 
+ import { TeamEntity } from "../Entity/Misc/TeamEntity";
+ import { AIState } from "../Entity/AI";
+@@ -374,6 +375,7 @@ export const commandCallbacks = {
+         ] as [string, typeof ObjectEntity][]).get(entityArg);
+ 
+         if (!isFinite(count) || count < 0 || !game || !TEntity) return;
++        if (game.arena instanceof SandboxArena && TEntity.prototype instanceof AbstractBoss) return "Boss spawning is disabled in this mode";
+ 
+         for (let i = 0; i < count; ++i) {
+             const boss = new TEntity(game);
+diff --git a/src/Gamemodes/Sandbox.ts b/src/Gamemodes/Sandbox.ts
+index 6478eb7..322bcf7 100644
+--- a/src/Gamemodes/Sandbox.ts
++++ b/src/Gamemodes/Sandbox.ts
+@@ -47,6 +47,7 @@ export default class SandboxArena extends ArenaEntity {
+     public constructor(game: GameServer) {
+         super(game);
+ 
++        this.bossManager = null; // The 1v1 arenas inherit this too.
+         this.arenaData.values.flags |= ArenaFlags.canUseCheats;
+         this.state = ArenaState.OPEN; // Sandbox should start instantly, no countdown
+         this.game.enableAchievements = false;

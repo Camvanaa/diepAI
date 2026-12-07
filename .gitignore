@@ -1,0 +1,15 @@
+.venv/
+node_modules/
+bench/out/
+env/out/
+bot/out/
+runs/
+__pycache__/
+*.pyc
+.env
+.env.*
+*.dpol
+*.dbel
+*.pt
+# upstream engine clone with its own git (base fabf3af); local edits saved in patches/diepcustom-local.diff
+diepcustom/

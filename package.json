@@ -1,0 +1,18 @@
+{
+  "name": "diepai",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "bench:build": "node bench/build.mjs",
+    "bench": "node bench/out/bench.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  },
+  "dependencies": {
+    "chalk": "^4.1.2",
+    "tweetnacl": "^1.0.3",
+    "uWebSockets.js": "https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/cfc9a40d8132a34881813cec3d5f8e3a185b3ce3"
+  }
+}

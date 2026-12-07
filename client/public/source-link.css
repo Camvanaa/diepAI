@@ -1,0 +1,22 @@
+.source-link {
+    position: absolute;
+    z-index: 23;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: max(8px, env(safe-area-inset-left));
+    padding: 5px 7px;
+    border-radius: 4px;
+    background: #242424e8;
+    color: #fff;
+    font: 600 12px system-ui, sans-serif;
+    white-space: nowrap;
+    touch-action: manipulation;
+}
+
+#controls .source-link {
+    position: static;
+    display: flex;
+    align-items: center;
+    background: transparent;
+}
+
+.source-link:active, #controls .source-link:active { background: #414850; }

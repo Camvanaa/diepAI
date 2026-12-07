@@ -1,0 +1,58 @@
+[Unit]
+Description=diepcustom with the Overlord AI bot (diepai.camvan.xyz, Shanghai test server)
+After=network.target
+
+[Service]
+Type=simple
+User=diepgame
+Group=diepgame
+WorkingDirectory=/opt/diep-game/app
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8091
+Environment=TRUST_PROXY=1
+Environment=BOT_POLICY=/opt/diep-game/models/current.dpol
+Environment=BOT_TEMP=0
+# Sandbox arena size 2500-8000, 0 = automatic (AI tanks count as players); in game: bot_arena
+Environment=BOT_ARENA=0
+# 1v1 rooms against the AI (/duel1 ...), others in a room can only spectate; arena of a 6-player Sandbox
+Environment=BOT_DUEL_ROOMS=3
+Environment=BOT_DUEL_ARENA=6100
+# Recordings of the bot's games against players (tools/deploy-game.sh records, tools/records.py)
+Environment=BOT_RECORD=/opt/diep-game/records
+Environment=BOT_RECORD_MAX_GB=5
+ExecStart=/opt/diep-game/node /opt/diep-game/app/server.js
+Restart=on-failure
+RestartSec=5
+
+Nice=5
+CPUQuota=100%
+MemoryMax=600M
+TasksMax=64
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+# "-": the service still starts if the directory is missing (the bot then just does not record)
+ReadWritePaths=-/opt/diep-game/records
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,62 @@
+html {
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.game-viewport {
+    position: fixed;
+    top: max(env(safe-area-inset-top, 0px), var(--visible-top, 0px));
+    right: env(safe-area-inset-right, 0px);
+    bottom: max(env(safe-area-inset-bottom, 0px), var(--visible-bottom, 0px));
+    left: env(safe-area-inset-left, 0px);
+    overflow: hidden;
+}
+
+button { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.touch-sticks { position: absolute; inset: 0; z-index: 21; pointer-events: none; }
+.touch-pad {
+    --size: clamp(64px, 24vmin, 116px);
+    position: absolute;
+    top: calc(57% - var(--size) / 2);
+    width: var(--size);
+    height: var(--size);
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    border: 2px solid #ffffffe0;
+    border-radius: 50%;
+    background: #17243345;
+    box-shadow: 0 0 0 1px #17243350;
+    user-select: none;
+}
+.touch-move { left: clamp(14px, 10%, 100px); }
+.touch-aim { right: clamp(14px, 10%, 100px); }
+.touch-pad[data-held] { background: #17243375; }
+.touch-knob { width: 36%; height: 36%; background: #eaf5fce0; border-radius: 50%; }
+.touch-label {
+    position: absolute; bottom: 5px; white-space: nowrap;
+    color: #fff; text-shadow: 0 1px 3px #121b25, 0 1px 3px #121b25;
+    font: 700 11px Ubuntu, system-ui, sans-serif;
+}
+.pad-cursor {
+    position: absolute; z-index: 23; top: -10px; left: -10px; pointer-events: none;
+    width: 16px; height: 16px; border: 2px solid #fff; border-radius: 50%;
+    box-shadow: 0 0 0 2px #283642;
+}
+.pad-hint {
+    position: absolute; z-index: 22; left: 50%; bottom: 12px; transform: translateX(-50%);
+    box-sizing: border-box; max-width: calc(100% - 16px); width: max-content; pointer-events: none;
+    padding: 6px 9px; border-radius: 7px; background: #202b35e8; color: #fff;
+    text-align: center; font: 600 12px system-ui, sans-serif;
+}
+#layers .pad-hint { bottom: 60px; }
+.touch-enter, #lobbyOverlay button.mobile-play {
+    border: 1px solid #f9fbffbd; border-radius: 8px; background: #213b4e; color: #fff;
+    padding: 0 16px; min-height: 44px; font: 700 16px Ubuntu, system-ui, sans-serif;
+}
+.touch-enter {
+    position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%);
+    z-index: 22; min-width: 100px;
+}
+.touch-enter:active, #lobbyOverlay button.mobile-play:active { background: #3b586d; }

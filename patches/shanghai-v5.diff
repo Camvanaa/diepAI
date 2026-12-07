@@ -1,0 +1,558 @@
+diff --git a/bot/src/bot.ts b/bot/src/bot.ts
+index b81b05a..6f10d1f 100644
+--- a/bot/src/bot.ts
++++ b/bot/src/bot.ts
+@@ -11,8 +11,9 @@ import { Inputs } from "../../diepcustom/src/Entity/AI";
+ import * as util from "../../diepcustom/src/util";
+ import { InputFlags, ServerBound } from "../../diepcustom/src/Const/Enums";
+ import { commandCallbacks } from "../../diepcustom/src/Const/Commands";
+-import { encode, newSelfState, OBS_DIM, SelfState, View, viewExtents } from "../../env/src/obs";
+-import { applyPointer, BTN_BOTH, finishOff, FRAMESKIP, moveX, moveY } from "../../env/src/action";
++import { encode, F_DIM, N_TYPES, newSelfState, OBS_DIM, S_DIM, SelfState, T_MAX, View, viewExtents } from "../../env/src/obs";
++import { ACTION_HEADS, applyPointer, BTN_BOTH, finishOff, FRAMESKIP, moveX, moveY } from "../../env/src/action";
++import { BeliefNet, BeliefState, useBelief } from "../../env/src/beliefnet";
+ import { encodeFleet, FLEET, FLEET_OL, fleetHello, X_DIM } from "../../env/src/fleet";
+ import { AGENT_BUILD, AGENT_TANK, makeBuild, OpponentSpec, ROSTER, statLimits, tankId } from "../../env/src/roster";
+ import { Controller, makeController } from "../../env/src/scripted";
+@@ -98,6 +99,22 @@ function pickSpawn(game: GameServer, others: TankBody[]): { x: number; y: number
+     return best;
+ }
+ 
++/** An Overlord policy the server can drive: its classic layout, or the validated native fleet layout for OL. */
++function checkOlLayout(policy: Policy, file: string) {
++    const shape = (s: Policy["spec"]) => JSON.stringify([s.obs_dim, s.s_dim, s.t_max, s.f_dim, s.n_types, s.heads]);
++    const classic = JSON.stringify([OBS_DIM, S_DIM, T_MAX, F_DIM, N_TYPES, ACTION_HEADS]);
++    const f = policy.spec.fleet;
++    if (f ? (policy.spec.x_dim !== X_DIM || f.ol_index !== FLEET_OL || f.ol_build !== FLEET[FLEET_OL]?.keyBuild) : shape(policy.spec) !== classic) {
++        throw new Error(`${file}: observation/action layout ${shape(policy.spec)} is neither the server's ${classic} nor its Overlord fleet layout`);
++    }
++}
++
++/** A NAME.dbel next to NAME.dpol (tools/export_belief.py) gives the policy's Overlord the learned enemy position. */
++function attachBelief(policy: Policy, file: string) {
++    const bel = file.replace(/\.dpol$/, ".dbel");
++    if (fs.existsSync(bel)) policy.belief = new BeliefNet(bel);
++}
++
+ /** Hot-reloading holder for the policy file shared by all bots. */
+ export class PolicyStore {
+     public policy: Policy;
+@@ -119,13 +136,16 @@ export class PolicyStore {
+             p.name = `Fleet ${(p.header.samples / 1e6).toFixed(3)}M`;
+             return p;
+         }
+-        if (p.spec.obs_dim !== OBS_DIM) throw new Error(`${file}: observation size ${p.spec.obs_dim}, the server's is ${OBS_DIM}`);
++        // The default slot (PLAN 11.38) takes what the model library takes, its .dbel included: on a change write the
++        // .dbel first, then the .dpol (the reload follows the .dpol).
++        checkOlLayout(p, file);
++        attachBelief(p, file);
+         return p;
+     }
+ 
+     public get label() {
+         const h = this.policy.header;
+-        return `${h.source} (${(h.samples / 1e6).toFixed(1)}M samples)`;
++        return `${h.source} (${(h.samples / 1e6).toFixed(1)}M samples${this.policy.belief ? ", learned enemy position" : ""})`;
+     }
+ 
+     /** Reloads the file if it changed; checked at most once every 10 s. */
+@@ -184,29 +204,45 @@ export class ModelLibrary {
+         }) ?? null;
+     }
+ 
+-    /** A classic policy matching the default, or the validated native fleet layout for OL. */
+-    public load(entry: ModelEntry, like: Policy): Policy {
++    /**
++     * A classic policy in the server's layout, or the validated native fleet layout for OL (checked against the server,
++     * not the default, which can be either). A NAME.dbel next to NAME.dpol (tools/export_belief.py) gives its Overlord
++     * the learned enemy position (env/src/beliefnet.ts).
++     */
++    public load(entry: ModelEntry): Policy {
+         const mtime = fs.statSync(entry.file).mtimeMs;
+         const hit = this.cache.get(entry.file);
+         if (hit && hit.mtime === mtime) return hit.policy;
+         const policy = new Policy(entry.file);
+-        const shape = (p: Policy) => JSON.stringify([p.spec.obs_dim, p.spec.s_dim, p.spec.t_max, p.spec.f_dim, p.spec.n_types, p.spec.heads]);
+-        const f = policy.spec.fleet;
+-        if (f ? (policy.spec.x_dim !== X_DIM || f.ol_index !== FLEET_OL || f.ol_build !== FLEET[FLEET_OL]?.keyBuild) :
+-            (policy.spec.obs_dim !== OBS_DIM || shape(policy) !== shape(like))) {
+-            throw new Error(`observation/action layout ${shape(policy)} differs from the server's ${shape(like)}`);
+-        }
++        checkOlLayout(policy, entry.file);
+         policy.name = entry.name;
++        attachBelief(policy, entry.file);
+         this.cache.set(entry.file, { mtime, policy });
+         return policy;
+     }
+ }
+ 
++const OL_ID = tankId(AGENT_TANK);
++
++interface BeliefSlot {
++    net: BeliefNet | null;
++    m: BeliefState | null;
++}
++
+ /** Same 16:9 observations, inference and pointer mapping for either seat of a duel. */
+-function driveDecision(m: BotManager, tank: TankBody, policy: Policy, cls: number, st: SelfState, obs: Float32Array, temp: number) {
++function driveDecision(m: BotManager, tank: TankBody, policy: Policy, cls: number, st: SelfState, obs: Float32Array, temp: number, bel: BeliefSlot) {
+     st.aggression = m.aggression;
+     const view = encode(m.game, tank, st, obs, 0);
+     if (policy.spec.fleet) encodeFleet(tank, cls, st, view, obs, OBS_DIM);
++    if (policy.belief && tank.currentTank === OL_ID) {
++        if (bel.net !== policy.belief || !bel.m) {
++            bel.net = policy.belief;
++            bel.m = policy.belief.newState();
++        }
++        policy.belief.step(bel.m, obs, 0);
++        const p = tank.positionData.values;
++        useBelief(m.game, st, view, obs, 0, bel.m, { x: p.x, y: p.y, fov: tank.cameraEntity.cameraData.values.FOV });
++    }
+     const d = policy.act(obs, 0, temp);
+     const forced = cls === FLEET_OL && m.finish && finishOff(st, view, m.game.tick);
+     if (forced) { d.btn = 2; d.anchor = 1; d.offset = 0; }
+@@ -218,7 +254,7 @@ function driveDecision(m: BotManager, tank: TankBody, policy: Policy, cls: numbe
+ 
+ interface PlayerPilot {
+     policy: Policy; cls: number; body: TankBody | null; state: SelfState;
+-    obs: Float32Array; nextDecision: number;
++    obs: Float32Array; nextDecision: number; bel: BeliefSlot;
+ }
+ 
+ export class OverlordBot {
+@@ -235,6 +271,7 @@ export class OverlordBot {
+     private respawnAt = 0;
+     private obs = new Float32Array(OBS_DIM + X_DIM);
+     private cls = FLEET_OL;
++    private bel: BeliefSlot = { net: null, m: null };
+ 
+     public constructor(private manager: BotManager, public name: string, public serial: number) {}
+ 
+@@ -258,6 +295,7 @@ export class OverlordBot {
+             game.broadcastMessage(`Spec AI: ${entry.name} · Lv45 · ${build} · ${this.manager.policy.name}`, 0x8ac6ff, 6000, "spec-spawn");
+         }
+         this.st = newSelfState(p.x, p.y);
++        this.bel.m?.reset();
+         tank.inputs.mouse.set(p);
+         this.view = null;
+         this.move = 0;
+@@ -283,7 +321,7 @@ export class OverlordBot {
+         const tank = this.tank as TankBody;
+         if (game.tick >= this.nextDecision) {
+             this.nextDecision = game.tick + FRAMESKIP;
+-            const { d, view, forced } = driveDecision(this.manager,tank,policy,this.cls,this.st,this.obs,temperature);
++            const { d, view, forced } = driveDecision(this.manager, tank, policy, this.cls, this.st, this.obs, temperature, this.bel);
+             this.view = view;
+             this.move = d.move;
+             this.manager.recorder?.step(this.serial, this.life, tank, d, this.view, this.st, this.obs, policy, forced);
+@@ -410,7 +448,7 @@ export class BotManager {
+     /** Bind to the seated player, never to the room policy. Respawns get fresh memory. */
+     public startPilot(c: Client, policy: Policy, cls: number) {
+         c.inputs.flags = c.inputs.cachedFlags = 0; c.inputs.movement.set({ x: 0, y: 0 });
+-        this.pilots.set(c,{policy,cls,body:null,state:newSelfState(),obs:new Float32Array(OBS_DIM+X_DIM),nextDecision:0});
++        this.pilots.set(c,{policy,cls,body:null,state:newSelfState(),obs:new Float32Array(OBS_DIM+X_DIM),nextDecision:0,bel:{net:null,m:null}});
+         this.recorder?.pilotChanged(c,policy.name);
+     }
+ 
+@@ -420,10 +458,10 @@ export class BotManager {
+         const t=c.camera?.cameraData.values.player;
+         if (!TankBody.isTank(t) || !isAlive(t)) return;
+         if (t.cameraEntity.getClient() !== c || t.inputs !== c.inputs || t.currentTank !== FLEET[p.cls].id) { this.stopPilot(c); return; }
+-        if (p.body !== t) { p.body=t; p.state=newSelfState(t.positionData.values.x,t.positionData.values.y); p.nextDecision=this.game.tick; }
++        if (p.body !== t) { p.body=t; p.state=newSelfState(t.positionData.values.x,t.positionData.values.y); p.nextDecision=this.game.tick; p.bel.m?.reset(); }
+         if (this.game.tick >= p.nextDecision) {
+             p.nextDecision=this.game.tick+FRAMESKIP;
+-            driveDecision(this,t,p.policy,p.cls,p.state,p.obs,this.temperature);
++            driveDecision(this,t,p.policy,p.cls,p.state,p.obs,this.temperature,p.bel);
+             const x=Math.round(moveX(p.state.lastMove)), y=Math.round(moveY(p.state.lastMove));
+             c.inputs.flags |= (x>0?InputFlags.right:x<0?InputFlags.left:0) | (y>0?InputFlags.down:y<0?InputFlags.up:0);
+         }
+diff --git a/bot/src/policy.ts b/bot/src/policy.ts
+index e54fb63..976c1d8 100644
+--- a/bot/src/policy.ts
++++ b/bot/src/policy.ts
+@@ -1,5 +1,6 @@
+ // PoolNet forward pass in plain TypeScript (no native dependencies), matching train/model.py.
+ import * as fs from "fs";
++import { BeliefNet } from "../../env/src/beliefnet";
+ 
+ export interface PolicySpec {
+     s_dim: number;
+@@ -88,6 +89,8 @@ export class Policy {
+     public spec: PolicySpec;
+     /** Shown in game and in recordings: the model's file name for bot_model models, else from the source checkpoint. */
+     public name: string;
++    /** Learned enemy position for the Overlord (a NAME.dbel next to a library model, bot.ts ModelLibrary.load). */
++    public belief: BeliefNet | null = null;
+     private selfA: Linear;
+     private selfB: Linear;
+     private ctx: Linear;
+diff --git a/bot/src/server.ts b/bot/src/server.ts
+index 48cf658..8b46a37 100644
+--- a/bot/src/server.ts
++++ b/bot/src/server.ts
+@@ -25,6 +25,7 @@ import { patchHashGrid } from "../../env/src/engine";
+ import { statLimits, STAT_POINTS_LV45, TANK_ID } from "../../env/src/roster";
+ import { FLEET, FLEET_OL } from "../../env/src/fleet";
+ import { applySetup, BotManager, findRoster, installDeathHook, installInputGuard, installLeaveHook, installSpawnHook, isAlive, MAX_BOTS, ModelLibrary, parseBuild, PolicyStore } from "./bot";
++import { modelName, Policy } from "./policy";
+ import { Recorder } from "./recorder";
+ import { allowedInDuel, DUEL_ARENA, duelArenaClass, DuelRoom } from "./rooms";
+ import { FOLLOW_TEXT, FOLLOWS, Follow, FOV_DEFAULT } from "./spectator";
+@@ -50,6 +51,29 @@ if (specFile && fs.existsSync(specFile)) {
+     catch (err) { util.warn(`[bot] Spec 1v1 unavailable: ${(err as Error).message}`); }
+ }
+ const library = new ModelLibrary(path.dirname(POLICY), path.basename(POLICY));
++// Overlord "latest" (PLAN 11.38): bot_model latest and Overlord pilots (bot_me overlord ... model latest) take this
++// classic policy, with the learned enemy position when latest-ol.dbel sits next to it. The Spec room keeps the
++// all-tank slot above (an Overlord-only policy cannot drive its other classes). Without the file: as before.
++const olLatestFile = process.env.BOT_OL_LATEST ?? path.resolve(path.dirname(POLICY), "../spec-models/latest-ol.dpol");
++let olLatest: { mtime: number; policy: Policy } | undefined;
++const hasOlLatest = () => fs.existsSync(olLatestFile) || olLatest !== undefined;
++const hasLatest = () => !!specStore || hasOlLatest();
++/** Reloaded when the file changes (write the .dbel first, then the .dpol); a failed reload or a missing file keeps the last good one. */
++function readLatestOl(): Policy {
++    let mtime = -1;
++    try { mtime = fs.statSync(olLatestFile).mtimeMs; } catch { /* replaced or removed: keep the last one */ }
++    if (olLatest && (mtime < 0 || olLatest.mtime === mtime)) return olLatest.policy;
++    try {
++        const p = library.load({ name: "latest", file: olLatestFile });
++        p.name = modelName(String(p.header.source ?? "latest").replace(/\.pt$/, ""));
++        olLatest = { mtime, policy: p };
++        util.log(`[bot] Overlord latest ${p.name} (${(p.header.samples / 1e6).toFixed(1)}M samples${p.belief ? ", learned enemy position" : ""})`);
++    } catch (err) {
++        if (!olLatest) throw err;
++        util.warn(`[bot] Overlord latest reload failed: ${(err as Error).message}`);
++    }
++    return olLatest.policy;
++}
+ util.log(`[bot] policy ${store.label}, Sandbox AI Overlord disabled, ${TEMP === 0 ? "argmax" : `temperature ${TEMP}`}, aggression ${AGGRESSION}, finish rule ${FINISH ? "on" : "off"}, ` +
+     `arena ${ARENA || "auto"}, recording ${RECORD ? `to ${RECORD} (max ${RECORD_MAX / 1e9} GB)` : "off"}, ${library.list().length} models for bot_model, ` +
+     `${DUEL_ROOMS} 1v1 rooms (arena ${DUEL_SIZE})`);
+@@ -240,7 +264,7 @@ function readLatestFleet() {
+ command("bot_me", "[tank] [?build] [model MODEL]", "Set your own lv45 tank; e.g. bot_me overlord 02377707 model 690. bot_me models lists pilots; bot_me manual gives controls back", true, (client, tankArg, ...args) => {
+     const m = managerOf(client);
+     const sub = (tankArg ?? "").toLowerCase();
+-    if (sub === "models") return `可用驾驶模型：default${specStore ? ", latest" : ""}, ${library.list().map(e=>e.name).join(", ")}。自己：${m.pilotModel(client) ?? "手动"}`;
++    if (sub === "models") return `可用驾驶模型：default${hasLatest() ? ", latest" : ""}, ${library.list().map(e=>e.name).join(", ")}。自己：${m.pilotModel(client) ?? "手动"}`;
+     if (sub === "manual") { m.stopPilot(client); return "已切回手动驾驶，坦克和配点保留"; }
+     if ((tankArg ?? "").toLowerCase() === "off") {
+         m.stopPilot(client);
+@@ -265,8 +289,9 @@ command("bot_me", "[tank] [?build] [model MODEL]", "Set your own lv45 tank; e.g.
+         const key=args[1].toLowerCase(); let policy;
+         try {
+             if (key === "default") { store.refresh(); policy=store.policy; }
++            else if (key === "latest" && cls === FLEET_OL && hasOlLatest()) policy = readLatestOl();
+             else if (key === "latest" && specStore) policy = readLatestFleet();
+-            else { const e=library.find(key); if (!e) return `找不到驾驶模型 '${args[1]}'；输入 bot_me models 查看`; policy=library.load(e,store.policy); }
++            else { const e=library.find(key); if (!e) return `找不到驾驶模型 '${args[1]}'；输入 bot_me models 查看`; policy=library.load(e); }
+         } catch { return "驾驶模型加载失败，原设置保留"; }
+         if (cls !== FLEET_OL && !policy.spec.fleet?.catalog) return "这个版本仅支持 Overlord；其他车型可选 model latest";
+         const setup = {tank:tank.id,build};
+@@ -343,7 +368,7 @@ command("bot_follow", "[duel|bot|player|free]", "Spectators: what the camera fol
+     return FOLLOW_TEXT[f];
+ });
+ 
+-command("bot_model", "[?name|latest|default]", "Switch the opponent model; latest selects the newest synced fleet snapshot (refreshes on respawn in a duel). No argument lists models and scores.", true, (client, nameArg) => {
++command("bot_model", "[?name|latest|default]", "Switch the opponent model; latest selects the newest published Overlord model (else the synced fleet snapshot; refreshes on respawn in a duel). No argument lists models and scores.", true, (client, nameArg) => {
+     const m = managerOf(client);
+     if (m.store.randomFleet) return `Spec 1v1：${m.policy.name}；每次 AI 出生时读取最新综合模型并随机选择 45 级车型。`;
+     if (nameArg && m.room && m.room.challenger !== client) return "只有正在单挑的玩家能换 AI 版本";
+@@ -353,7 +378,7 @@ command("bot_model", "[?name|latest|default]", "Switch the opponent model; lates
+     };
+     if (!nameArg) {
+         const names = library.list().map((e) => `${e.name}${score(e.name)}`);
+-        if (specStore) names.push("latest");
++        if (hasLatest()) names.push("latest");
+         const mode = m.followsLatest ? " (latest)" : m.model ? "" : " (default)";
+         const lines = [`AI model now: ${m.policy.name}${mode}. Scores are AI : players since the server started`];
+         for (let i = 0; i < names.length; i += 8) lines.push(names.slice(i, i + 8).join(", "));
+@@ -366,16 +391,18 @@ command("bot_model", "[?name|latest|default]", "Switch the opponent model; lates
+         m.selectModel(null);
+         text = `AI model: ${m.policy.name} (default)`;
+     } else if (nameArg.toLowerCase() === "latest") {
+-        if (!specStore) return "本服暂无已同步的最新综合模型";
++        // The opponent here is always an Overlord: the Overlord latest when there is one, else the all-tank model.
++        const read = hasOlLatest() ? readLatestOl : specStore ? readLatestFleet : null;
++        if (!read) return "本服暂无已同步的最新模型";
+         try {
+-            m.selectModel(readLatestFleet(), m.room ? readLatestFleet : undefined);
+-        } catch { return "最新综合模型加载失败，保留当前版本"; }
++            m.selectModel(read(), m.room ? read : undefined);
++        } catch { return "最新模型加载失败，保留当前版本"; }
+         text = `AI model: ${m.policy.name} (latest)`;
+     } else {
+         const entry = library.find(nameArg);
+         if (!entry) return `No model '${nameArg}' (bot_model lists them)`;
+         try {
+-            m.selectModel(library.load(entry, m.store.policy));
++            m.selectModel(library.load(entry));
+         } catch (err) {
+             util.warn(`[bot] model ${entry.file}: ${(err as Error).message}`);
+             return `Model ${entry.name} could not be loaded`;
+diff --git a/env/src/duel.ts b/env/src/duel.ts
+index cb7b44d..4efd19e 100644
+--- a/env/src/duel.ts
++++ b/env/src/duel.ts
+@@ -11,7 +11,7 @@ import { emptyView, encode, newSelfState, OBS_DIM, SelfState, View, viewExtents
+ import { applyPointer, FRAMESKIP, moveX, moveY } from "./action";
+ import { Controller, makeController } from "./scripted";
+ import { checkFleetCatalog, encodeFleet, FLEET, X_DIM } from "./fleet";
+-import { BeliefNet, BeliefState, useBelief } from "./beliefnet";
++import { BeliefNet, BeliefState } from "./beliefnet";
+ 
+ export { FRAMESKIP };
+ export const DEFAULT_MAX_TICKS = 3000;
+@@ -91,7 +91,6 @@ function isDead(t: TankBody | null) {
+     return !t || t.hash === 0 || t.deletionAnimation !== null || t.healthData.values.health <= 0;
+ }
+ 
+-const OL_ID = tankId("Overlord");
+ 
+ export class Duel {
+     public game: GameServer;
+@@ -446,7 +445,7 @@ export class Duel {
+             else out.fill(0, off + OBS_DIM, off + OBS_DIM + X_DIM);
+         }
+         const t = s.tank as TankBody;
+-        if (this.belief && this.beliefMem && this.beliefSides[side] && t.currentTank === OL_ID) {
++        if (this.belief && this.beliefMem && this.beliefSides[side] && t.currentTank === tankId("Overlord")) {
+             const m = this.beliefMem[side];
+             (side === 1 && this.belief1 ? this.belief1 : this.belief).step(m, out, off);
+             const e = this.sides[1 - side].tank;
+@@ -461,7 +460,6 @@ export class Duel {
+                     m.vy = e.velocity.y + f * (m.vy - e.velocity.y);
+                 }
+             }
+-            useBelief(this.game, s.st, s.view, out, off, m, { x: t.positionData.values.x, y: t.positionData.values.y, fov: t.cameraEntity.cameraData.values.FOV });
+         }
+     }
+ 
+diff --git a/env/src/scripted.ts b/env/src/scripted.ts
+index b22145a..e50f13e 100644
+--- a/env/src/scripted.ts
++++ b/env/src/scripted.ts
+@@ -546,222 +546,12 @@ class Rammer extends Base {
+ }
+ 
+ /** Distance from a screen centre to the edge of its [-w, w] x [-h, h] box at angle `a`. */
+-function toEdge(a: number, w: number, h: number) {
+-    return Math.min(w / Math.max(Math.abs(Math.cos(a)), 1e-6), h / Math.max(Math.abs(Math.sin(a)), 1e-6));
+-}
+-
+-/**
+- * Drone-lane timings (ticks) and angles: `open` = how long both hold off screen with the drones on the
+- * lane, then a feint goes `swing` from straight back for `swingTicks` and comes in at `flank` from the
+- * old lane; `attack` = left click within this.
+- */
+-const LANE = {
+-    train: { open: 50, swing: Math.PI / 3, swingTicks: 40, flank: Math.PI / 2, attack: 1000 },
+-    heldOut: { open: 100, swing: Math.PI / 9, swingTicks: 60, flank: (3 * Math.PI) / 4, attack: 600 },
+-};
+-/** Longest the opening takes to get off the enemy's screen (3 s), and a feint to reach the flank (8 s). */
+-const OUT_TICKS = 75;
+-const FLANK_TICKS = 200;
+-
+-type LanePhase = "out" | "lane" | "push" | "swing" | "flank" | "strike";
+-
+-/**
+- * Drone-lane Overlord (roster tactics push / feint). Like a player it only knows what its own 16:9 screen
+- * shows (the enemy's last sighting, its own drones on screen) and its mouse stays on that screen.
+- * Opening, the same for both: from where each sees the other it backs straight off the enemy's screen
+- * (judged from that sighting) and holds there for `open`, right click steering its drones at the enemy
+- * from behind them (repelMouse, as players chase). Then a push comes straight back down that lane and
+- * attacks with left click within `attack`; a feint keeps the drones on the lane with right click while
+- * the body swings out, moves round to the flank just off the enemy's screen and comes in from there.
+- */
+-class Lane extends Base {
+-    private p: typeof LANE.train;
+-    private feint: boolean;
+-    private side = Math.random() < 0.5 ? 1 : -1;
+-    private pref = lerp(450, 750, Math.random());
+-    private phase: LanePhase = "out";
+-    private phaseAt = -1;
+-    /** Bearing from the enemy (last seen) to this tank when the feint left the lane, and the way it went. */
+-    private lane = 0;
+-    private swing = 0;
+-
+-    public constructor(skill: number, feint: boolean, heldOut: boolean) {
+-        super(skill);
+-        this.feint = feint;
+-        this.p = heldOut ? LANE.heldOut : LANE.train;
+-        this.swing = this.p.swing;
+-    }
+-
+-    public tick(self: TankBody, enemy: TankBody | null, game: GameServer) {
+-        super.tick(self, enemy, game);
+-        // A real pointer: clamped to this tank's screen, as Client.ts does for players.
+-        const f = pointerFrame(self);
+-        const p = self.positionData.values, obstacles: Drone[] = [];
+-        const visible = canSee(self, enemy) ? enemy : null;
+-        let closeOwn = 0, closest = Infinity;
+-        for (let i = 0; i <= game.entities.lastId; ++i) {
+-            const e = game.entities.inner[i];
+-            if (!(e instanceof Drone) || !e.hash || e.deletionAnimation || e.styleData.values.opacity <= 0) continue;
+-            const q = e.positionData.values;
+-            if (q.x < f.x0 || q.x > f.x1 || q.y < f.y0 || q.y > f.y1) continue;
+-            if (e.relationsData.values.owner === self) {
+-                if (visible) {
+-                    const d=Math.hypot(q.x-visible.positionData.values.x, q.y-visible.positionData.values.y);
+-                    closest=Math.min(closest,d); if (d<1000) ++closeOwn;
+-                }
+-            } else if (Math.hypot(q.x-p.x, q.y-p.y) < 1150) obstacles.push(e);
+-        }
+-        // Neither a straight push nor a false lane calls for sitting still in an incoming volley.
+-        // Pick the safest legal WASD direction from short extrapolations of what is actually on screen.
+-        if (obstacles.length) {
+-            const a = game.arena.arenaData.values; let best = -Infinity, bestMove = this.move;
+-            for (let k = 0; k < 9; ++k) {
+-                const ux=moveX(k), uy=moveY(k); let margin = Infinity;
+-                for (const t of [7, 16, 27]) {
+-                    const x=p.x+self.velocity.x*3+ux*(t-3)*15, y=p.y+self.velocity.y*3+uy*(t-3)*15;
+-                    for (const e of obstacles) {
+-                        const q=e.positionData.values;
+-                        margin = Math.min(margin, Math.hypot(x-q.x-e.velocity.x*t, y-q.y-e.velocity.y*t));
+-                    }
+-                    margin = Math.min(margin, 280 + Math.min(x-a.leftX, a.rightX-x, y-a.topY, a.bottomY-y));
+-                }
+-                const score=margin+65*(ux*moveX(this.move)+uy*moveY(this.move));
+-                if (score>best) {best=score;bestMove=k;}
+-            }
+-            self.inputs.movement.set({x:moveX(bestMove), y:moveY(bestMove)});
+-        }
+-        // Right lays out the off-screen lane. Once the target and a forward flight are on screen,
+-        // left regroups the flight on the moving target instead of continuing to spread past it.
+-        if (visible && closeOwn >= 2) {
+-            const q=visible.positionData.values;
+-            const look=Math.max(1,Math.min(18,closest/36));
+-            self.inputs.mouse.set({x:q.x+visible.velocity.x*look,y:q.y+visible.velocity.y*look});
+-            self.inputs.flags=InputFlags.leftclick;
+-        }
+-        const m = self.inputs.mouse;
+-        self.inputs.mouse.set({ x: Math.max(f.x0, Math.min(f.x1, m.x)), y: Math.max(f.y0, Math.min(f.y1, m.y)) });
+-    }
+-
+-    protected think(self: TankBody, enemy: TankBody | null, game: GameServer) {
+-        if (this.phaseAt < 0) this.phaseAt = game.tick;
+-        if (this.seenAt < 0) return this.roam(self, game);
+-        const sx = self.positionData.values.x;
+-        const sy = self.positionData.values.y;
+-        const tx = enemy ? enemy.positionData.values.x : this.seenX;
+-        const ty = enemy ? enemy.positionData.values.y : this.seenY;
+-        if (this.phase === "out") {
+-            const off = Math.abs(sx - tx) > 1.05 * this.foeVW + 150 || Math.abs(sy - ty) > 1.05 * this.foeVH + 150;
+-            if (!off && game.tick - this.phaseAt < OUT_TICKS) {
+-                this.steer(self, game, sx - tx, sy - ty);
+-                this.laneDrones(self, game, tx, ty);
+-                return;
+-            }
+-            this.setPhase("lane", game);
+-        }
+-        if (this.phase === "lane") {
+-            if (game.tick - this.phaseAt < this.p.open) {
+-                this.move = 0;
+-                this.laneDrones(self, game, tx, ty);
+-                return;
+-            }
+-            this.setPhase(this.feint ? "swing" : "push", game);
+-        }
+-        if (this.phase === "swing" && game.tick === this.phaseAt) {
+-            this.lane = Math.atan2(sy - ty, sx - tx);
+-            // Swing out where there is room (players know where the walls are), square to the lane if need be.
+-            const a = game.arena.arenaData.values;
+-            const room = (side: number, swing: number) => {
+-                const x = sx + Math.cos(this.lane + side * swing) * 1500;
+-                const y = sy + Math.sin(this.lane + side * swing) * 1500;
+-                return Math.min(x - a.leftX, a.rightX - x, y - a.topY, a.bottomY - y);
+-            };
+-            if (room(this.side, this.swing) < 800 && room(-this.side, this.swing) > room(this.side, this.swing)) this.side = -this.side;
+-            if (room(this.side, this.swing) < 800) {
+-                this.swing = Math.PI / 2;
+-                if (room(-this.side, this.swing) > room(this.side, this.swing)) this.side = -this.side;
+-            }
+-        }
+-        if (this.phase === "swing") {
+-            const a = this.lane + this.side * this.swing;
+-            this.steer(self, game, Math.cos(a), Math.sin(a));
+-            this.laneDrones(self, game, tx, ty);
+-            if (game.tick - this.phaseAt >= this.p.swingTicks) this.setPhase("flank", game);
+-            return;
+-        }
+-        if (this.phase === "flank") {
+-            const a = this.lane + this.side * this.p.flank;
+-            const d = 1.1 * toEdge(a, this.foeVW, this.foeVH) + 150;
+-            const fx = tx + Math.cos(a) * d;
+-            const fy = ty + Math.sin(a) * d;
+-            this.steer(self, game, fx - sx, fy - sy);
+-            this.laneDrones(self, game, tx, ty);
+-            if (Math.hypot(fx - sx, fy - sy) < 200 || game.tick - this.phaseAt >= FLANK_TICKS) this.setPhase("strike", game);
+-            return;
+-        }
+-        // push / strike: straight at the enemy or where it was last seen.
+-        const dist = Math.hypot(tx - sx, ty - sy);
+-        if (enemy && dist < Math.max(this.p.attack, 1750)) {
+-            const speed = self.barrels[0]?.bulletAccel ?? 30;
+-            const [ax, ay] = this.skill > 0.4 ? lead(sx, sy, tx, ty, enemy.velocity.x, enemy.velocity.y, speed) : [tx, ty];
+-            this.aimAt(self, ax, ay);
+-            this.flags = InputFlags.leftclick;
+-            this.kite(self, enemy, game, this.pref + 650, lerp(250, 400, this.skill));
+-        } else if (enemy || (dist > 300 && game.tick - this.seenAt < SEARCH_TICKS)) {
+-            this.laneDrones(self, game, tx, ty);
+-            this.steer(self, game, tx - sx, ty - sy);
+-        } else {
+-            this.roam(self, game);
+-        }
+-    }
+-
+-    private setPhase(phase: LanePhase, game: GameServer) {
+-        this.phase = phase;
+-        this.phaseAt = game.tick;
+-    }
+-
+-    private steer(self: TankBody, game: GameServer, dx: number, dy: number) {
+-        const d = Math.hypot(dx, dy) || 1;
+-        const [wx, wy] = wallPush(game, self, 400);
+-        this.move = quantizeMove(dx / d + wx * 2, dy / d + wy * 2);
+-    }
+-
+-    /**
+-     * Right click: the mouse behind the drones on screen as seen from (tx, ty); with none on screen,
+-     * behind this tank, so that drones further out keep flying away from it, down the lane.
+-     */
+-    private laneDrones(self: TankBody, game: GameServer, tx: number, ty: number) {
+-        const f = pointerFrame(self);
+-        const cam = self.cameraEntity.cameraData.values;
+-        const [vw, vh] = viewExtents(cam.FOV);
+-        let n = 0, x = 0, y = 0;
+-        const ents = game.entities;
+-        for (let id = 0; id <= ents.lastId; ++id) {
+-            const e = ents.inner[id];
+-            if (!(e instanceof Drone) || e.hash === 0 || e.deletionAnimation || e.relationsData.values.owner !== self) continue;
+-            const p = e.positionData.values;
+-            if (Math.abs(p.x - cam.cameraX) >= vw || Math.abs(p.y - cam.cameraY) >= vh) continue;
+-            n++;
+-            x += p.x;
+-            y += p.y;
+-        }
+-        if (n) {
+-            [this.mx, this.my] = repelMouse(x / n, y / n, tx, ty, f.x0, f.y0, f.x1, f.y1);
+-        } else {
+-            const d = Math.hypot(f.x - tx, f.y - ty) || 1;
+-            this.mx = f.x + ((f.x - tx) / d) * 1500;
+-            this.my = f.y + ((f.y - ty) / d) * 1500;
+-        }
+-        this.flags = InputFlags.rightclick;
+-    }
+-}
+-
+ /**
+  * `herd` forces the herding behaviour where the controller supports it (corner scenarios), `tactic`
+  * the retreating / edge-sniping one (off-screen scenarios); otherwise both are left to chance.
+  * push / feint tactics play the drone-lane Overlord (Lane), `heldOut` with its held-out parameters.
+  */
+-export function makeController(ctrl: Ctrl, skill: number, herd = false, tactic?: Tactic, heldOut = false): Controller | null {
+-    if (ctrl === "drone" && (tactic === "push" || tactic === "feint")) return new Lane(skill, tactic === "feint", heldOut);
++export function makeController(ctrl: Ctrl, skill: number, herd = false, tactic?: Tactic): Controller | null {
+     switch (ctrl) {
+         case "idle":
+             return new Idle(skill);

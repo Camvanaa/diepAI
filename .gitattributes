@@ -1,0 +1,2 @@
+# A blank context line in a unified patch is encoded as a single space.
+patches/*.diff whitespace=-blank-at-eol

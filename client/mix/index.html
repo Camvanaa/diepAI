@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#cdcdcd">
+    <title>diepAI · WASM / Native</title>
+    <link rel="icon" href="/icon.png">
+    <style>/* shared controls.css */</style>
+    <link rel="stylesheet" href="./mix.css">
+    <script src="./mix.js" defer></script>
+</head>
+<body>
+    <main id="layers" class="game-viewport" data-view="mix">
+        <iframe id="wasm-layer" title="WASM 游戏画面与操作" allow="gamepad"></iframe>
+        <iframe id="native-layer" title="Native 游戏画面" aria-hidden="true" inert tabindex="-1"></iframe>
+        <div id="controls" role="group" aria-label="对比视图（操作始终由 WASM 层接收）">
+            <button type="button" data-view="mix" aria-pressed="true">50% + 50%</button>
+            <button type="button" data-view="wasm" aria-pressed="false">WASM</button>
+            <button type="button" data-view="native" aria-pressed="false" title="仅切换画面；大厅操作请使用 WASM 或叠加视图">Native（仅画面）</button>
+            <!-- source link -->
+        </div>
+    </main>
+</body>
+</html>

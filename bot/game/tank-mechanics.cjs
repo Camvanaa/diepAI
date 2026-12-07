@@ -1,0 +1,294 @@
+// Game-only adaptations of the new Camvanaa tank mechanics to the deployed
+// engine. The pack is not loaded into any training or evaluation worker.
+module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurret, AutoTurretMiniDefinition,
+    Barrel, Bullet, ClientCamera, ColorsHexCode, Drone, Entity, Inputs, LivingEntity, ObjectEntity, TankBody, Trap }) {
+    const TANK = 2, ENEMY = 15, POISON = 7, FROST = 19, POISON_GLOW = 20;
+    const VISIBLE = 1, DRAW_FIRST = 8, STAR = 16, NO_DAMAGE_FLASH = 128, TRAPEZOID = 1;
+    const LEFT_CLICK = 1, DAMAGE = 2, PENETRATION = 3;
+    ColorsHexCode[FROST] = 0xa5f2f3;
+    ColorsHexCode[POISON_GLOW] = 0x95ff2e;
+
+    class MegaSmasherArmor extends Addon {
+        constructor(owner) {
+            super(owner);
+            this.createGuard(6, 1.5, 0, 0.1);
+        }
+    }
+    class CellArmor extends Addon {
+        constructor(owner) {
+            super(owner);
+            for (const step of [0, 1, 2, 3, 4, 6]) this.createGuard(6, 1.15, step * Math.PI / 12, 0.1);
+        }
+    }
+    class TwinSmasherTurrets extends Addon {
+        constructor(owner) {
+            super(owner);
+            this.createGuard(6, 1.15, 0, 0.1);
+            for (const [offset, delay, damage] of [[-12, 0, 0.5], [12, 0.25, 0.4]]) {
+                const base = new AutoTurret(owner, { ...AutoTurretMiniDefinition, size: 45, width: 21, offset, delay,
+                    reload: 0.5, bullet: { ...AutoTurretMiniDefinition.bullet, health: 0.65, damage, speed: 2.5 } });
+                base.turret.styleData.zIndex += 2;
+            }
+        }
+    }
+    Object.assign(AddonById, { megasmasher: MegaSmasherArmor, cell: CellArmor, autotwinsmasher: TwinSmasherTurrets });
+
+    // Install effects on the hit entity only. Use simulation ticks rather than a
+    // timer per projectile; invisible spectators and spawn protection are respected.
+    const effects = new WeakMap();
+    function syncPoisonGlow(target, state) {
+        const body = target.styleData.values, geometry = target.physicsData.values;
+        if (!state.poison.size || target.healthData.values.health <= 0 || target.deletionAnimation ||
+            !target.damageReduction || !(body.flags & VISIBLE) || body.opacity <= .01 || geometry.sides <= 0) {
+            if (state.glow?.hash) state.glow.destroy(false);
+            state.glow = null;
+            return;
+        }
+        // A normal child is culled and deleted with the victim, and the pinned renderer already draws
+        // it in the right place. Non-physical: it cannot collide, affect AI, or reveal a map marker.
+        if (!state.glow?.hash) {
+            const glow = state.glow = new ObjectEntity(target.game);
+            glow.isPhysical = false;
+            glow.setParent(target);
+            glow.styleData.values.color = POISON_GLOW;
+            glow.styleData.values.borderWidth = 2;
+            glow.styleData.values.zIndex = 0;
+        }
+        const glow = state.glow;
+        const spread = Math.min(11, Math.max(4, geometry.size * .14)) + body.borderWidth * .5;
+        glow.styleData.flags = VISIBLE | DRAW_FIRST | NO_DAMAGE_FLASH | (body.flags & STAR);
+        glow.styleData.opacity = Math.min(1, body.opacity) * .82;
+        glow.physicsData.flags = geometry.flags & TRAPEZOID;
+        glow.physicsData.sides = geometry.sides;
+        glow.physicsData.size = geometry.size + (geometry.sides === 1 ? spread : geometry.sides === 2 ? 2 * spread : Math.SQRT1_2 * spread);
+        if (geometry.sides === 2) glow.physicsData.width = geometry.width + 2 * spread;
+        let remaining = 0;
+        for (const effect of state.poison.values()) {
+            // Damage applies only for start < tick < until. This tick's damage is already
+            // accounted for by the time the snapshot is sent.
+            const ticksLeft = effect.until - Math.max(target.game.tick, effect.start) - 1;
+            if (ticksLeft > 0) remaining += ticksLeft * effect.damage;
+        }
+        // Reserved negative value on this non-physical child only. Old rings have a
+        // non-negative push factor and the pinned renderer ignores this field for drawing.
+        glow.physicsData.pushFactor = -remaining * target.damageReduction;
+    }
+
+    function effectsFor(target) {
+        let state = effects.get(target);
+        if (state) return state;
+        const tank = TankBody.isTank(target), physics = target.applyPhysics, tick = target.tick;
+        state = { poison: new Map(), frost: new Map(), slow: 1, glow: null };
+        effects.set(target, state);
+        target.applyPhysics = function () {
+            const now = this.game.tick;
+            for (const [source, effect] of state.poison) {
+                if (now >= effect.until) state.poison.delete(source);
+                else if (effect.start < now && this.healthData.values.health > 0 && this.damageReduction) {
+                    this.receiveDamage(source, effect.damage * this.damageReduction, false);
+                }
+            }
+            syncPoisonGlow(this, state);
+            let slow = 0;
+            for (const [source, effect] of state.frost) {
+                if (now >= effect.until) state.frost.delete(source);
+                else slow += effect.ratio;
+            }
+            state.slow = 1 - Math.min(slow, 0.9);
+            if (!state.poison.size && !state.frost.size || this.healthData.values.health <= 0) {
+                effects.delete(this);
+                this.applyPhysics = physics;
+                if (tank) this.tick = tick;
+                return physics.call(this);
+            }
+            // Projectiles/shapes travel a shorter distance this tick without
+            // permanently rewriting their velocity or acceleration stats.
+            if (!tank && state.slow < 1) {
+                this.velocity.magnitude *= state.slow;
+                try { return physics.call(this); }
+                finally { this.velocity.magnitude /= state.slow; }
+            }
+            return physics.call(this);
+        };
+        if (tank) target.tick = function (now) {
+            if (state.slow === 1) return tick.call(this, now);
+            const camera = this.cameraEntity.cameraData.values;
+            const speed = camera.movementSpeed;
+            camera.movementSpeed *= state.slow;
+            try { return tick.call(this, now); }
+            finally { camera.movementSpeed = speed; }
+        };
+        return state;
+    }
+
+    class StatusRound extends Bullet {
+        constructor(barrel, tank, definition, angle) {
+            super(barrel, tank, definition, angle);
+            const b = barrel.definition.bullet;
+            const stats = tank.cameraEntity.cameraData.statLevels.values;
+            const poison = b.type === "poison";
+            this.styleData.values.color = poison ? POISON : FROST;
+            const hit = new WeakSet();
+            this.tankPackHit = (target) => {
+                if (hit.has(target) || target.healthData.values.health <= 0 || !target.damageReduction) return;
+                hit.add(target);
+                const now = this.game.tick;
+                if (poison) {
+                    // The snapshot's poison applied at 60Hz. Use the equivalent
+                    // damage per tick at this server's 25Hz, with normal kill credit.
+                    const damage = b.poisonDamage * (1 + stats[DAMAGE] * 0.42857) * (60 / 25);
+                    const until = now + Math.ceil(b.poisonDuration * (1 + stats[PENETRATION] * 0.75));
+                    const state = effectsFor(target);
+                    state.poison.set(this, { start: now, until, damage });
+                    syncPoisonGlow(target, state);
+                } else effectsFor(target).frost.set(this, { until: now + b.slowDuration, ratio: b.slowRatio });
+            };
+        }
+    }
+
+    // Only these new rounds enter this path, and only on real opposing collisions.
+    function statusCollision(a, b) {
+        const hpA = a.healthData.values.health, hpB = b.healthData.values.health;
+        LivingEntity.handleCollision(a, b);
+        if (b.healthData.values.health < hpB) a.tankPackHit?.(b);
+        if (a.healthData.values.health < hpA) b.tankPackHit?.(a);
+    }
+
+    const dart = { angle: 0, offset: 0, size: 85, width: 50.4, delay: 0, reload: 0.25,
+        recoil: 0.5, isTrapezoid: true, trapezoidDirection: 0, addon: null,
+        bullet: { type: "poison", health: 2, damage: 0.01, speed: 1, scatterRate: 1,
+            lifeLength: 0.3, sizeRatio: 1, absorbtionFactor: 1, poisonDamage: 0.00075, poisonDuration: 30 } };
+    const thruster = { angle: Math.PI, offset: 0, size: 70, width: 50, delay: 0, reload: 0.15,
+        recoil: 3.5, isTrapezoid: true, trapezoidDirection: 0, addon: null,
+        bullet: { type: "drone", health: 0.3, damage: 0.6, speed: 1, scatterRate: 5,
+            lifeLength: 0.2, sizeRatio: 0.6, absorbtionFactor: 0.1 } };
+    const alive = (tank) => Entity.exists(tank) && !tank.deletionAnimation && tank.healthData.values.health > 0;
+    function onlyTanks(drone, range) {
+        drone.ai.viewRange = range;
+        drone.ai.targetFilter = pos => !!drone.game.entities.collisionManager.getFirstMatch(pos.x, pos.y, 1, 1,
+            entity => entity.positionData.values === pos && TankBody.isTank(entity));
+    }
+
+    class ArmedDrone extends Drone {
+        constructor(barrel, tank, definition, angle) {
+            super(barrel, tank, definition, angle);
+            this.rocket = barrel.definition.bullet.type === "rocketdrone";
+            this.cameraEntity = tank.cameraEntity;
+            this.inputs = new Inputs();
+            this.reloadTime = tank.reloadTime;
+            if (this.rocket) onlyTanks(this, 1250 * tank.scaleFactor);
+            else {
+                this.physicsData.values.sides = 4;
+                this.physicsData.values.size *= 1.2;
+                this.usePosAngle = false;
+            }
+            this.scaleFactor = this.physicsData.values.size / 50;
+            this.weapon = new Barrel(this, this.rocket ? thruster : dart);
+            if (this.rocket) this.weapon.styleData.values.color = this.styleData.values.color;
+        }
+        tickMixin(tick) {
+            this.reloadTime = this.tank.reloadTime;
+            this.weapon.calculateStatData();
+            const manual = this.canControlDrones && !this.tank.inputs.deleted &&
+                (this.tank.inputs.attemptingShot() || this.tank.inputs.attemptingRepel());
+            const hasTarget = manual || this.ai.state !== 0;
+            this.inputs.flags = (this.rocket ? tick - this.spawnTick >= this.reloadTime : hasTarget) ? LEFT_CLICK : 0;
+            if (!this.rocket) {
+                const mouse = (manual ? this.tank.inputs : this.ai.inputs).mouse;
+                const dist = mouse.distanceToSQ(this.positionData.values);
+                const angle = this.positionData.values.angle;
+                this.movementAngle = !hasTarget ? angle : angle + (dist < 500 ** 2 / 4 ? Math.PI : dist < 500 ** 2 ? Math.PI / 2 : 0);
+            }
+            super.tickMixin(tick);
+        }
+    }
+
+    class SplittingCell extends Drone {
+        constructor(barrel, tank, definition, angle, generation = 0, family = { live: 0 }) {
+            super(barrel, tank, definition, angle);
+            this.generation = generation;
+            this.family = family;
+            ++family.live;
+            if (generation) --barrel.droneCount; // One barrel slot for the entire family.
+            this.cameraEntity = tank.cameraEntity;
+            this.inputs = this.ai.inputs;
+            this.reloadTime = tank.reloadTime;
+            this.physicsData.values.sides = 1;
+            const ratio = barrel.definition.bullet.splitParams.sizeRatio ** generation;
+            this.physicsData.values.size *= ratio;
+            this.healthData.values.maxHealth = tank.healthData.values.maxHealth * 0.3 * ratio;
+            this.healthData.values.health = this.healthData.values.maxHealth * 0.3;
+            this.damagePerTick = (20 + 6 * this.cameraEntity.cameraData.statLevels.values[5]) * 0.3 * ratio;
+            this.baseAccel = this.cameraEntity.cameraData.values.movementSpeed * 10 * 0.9 ** generation;
+            this.ai.aimSpeed = this.ai.movementSpeed = this.baseAccel;
+            onlyTanks(this, 1250 * tank.scaleFactor);
+            new CellArmor(this);
+        }
+        destroy(animate = true) {
+            if (!this.hash) return;
+            const barrel = this.barrelEntity, p = barrel.definition.bullet.splitParams;
+            if (animate && !this.deletionAnimation && this.generation < p.maxSplitCount && Entity.exists(barrel) && alive(this.tank)) {
+                const { x, y, angle } = this.positionData.values;
+                for (let i = 0; i < p.splitBulletCount; ++i) {
+                    const aim = angle + (i - (p.splitBulletCount - 1) / 2) * p.splitAngle;
+                    const child = new SplittingCell(barrel, this.tank, this.tankDefinition, aim, this.generation + 1, this.family);
+                    child.positionData.values.x = x + (Math.random() - 0.5) * 250;
+                    child.positionData.values.y = y + (Math.random() - 0.5) * 250;
+                    child.setVelocity(aim, 50);
+                    child.baseSpeed = 0;
+                }
+                animate = false;
+            }
+            if (!animate && --this.family.live === 0) --barrel.droneCount;
+            // Skip Drone's per-entity slot accounting for the split family.
+            Bullet.prototype.destroy.call(this, animate);
+        }
+    }
+
+    class TrapRocket extends Bullet {
+        constructor(barrel, tank, definition, angle) {
+            super(barrel, tank, definition, angle);
+            this.baseAccel *= 0.3;
+            this.baseSpeed *= 2;
+            this.lifeLength = barrel.definition.bullet.lifeLength * 88;
+        }
+        destroy(animate = true) {
+            const barrel = this.barrelEntity;
+            if (animate && this.hash && !this.deletionAnimation && Entity.exists(barrel) && alive(this.tank)) {
+                const original = barrel.definition;
+                const b = original.bullet, p = b.splitParams;
+                const { x, y, angle } = this.positionData.values;
+                barrel.definition = { ...original, bullet: { ...b, type: "trap", damage: b.damage * p.sizeRatio,
+                    health: b.health * p.sizeRatio, lifeLength: b.lifeLength * 0.5 } };
+                try {
+                    for (let i = 0; i < p.splitBulletCount; ++i) {
+                        const aim = angle + i * p.splitAngle;
+                        const trap = new Trap(barrel, this.tank, this.tankDefinition, aim);
+                        trap.positionData.values.x = x;
+                        trap.positionData.values.y = y;
+                        trap.physicsData.values.size *= 0.2;
+                        trap.addVelocity(aim, 100);
+                    }
+                } finally { barrel.definition = original; }
+                animate = false;
+            }
+            super.destroy(animate);
+        }
+    }
+
+    // Serialization only: never change StyleData, team membership or physics.
+    function packetColor(camera, entity) {
+        const color = entity.styleData.values.color;
+        if (color !== TANK) return color;
+        const viewer = camera.cameraData.values.player;
+        const team = entity.relationsData?.values.team;
+        if (entity.relationsData && team === viewer?.relationsData?.values.team) return TANK;
+        if (viewer?.currentTank === -12 && viewer.isPhysical === false && team instanceof ClientCamera) {
+            const mode = camera.game.gamemode;
+            if (mode === "spec" || /^duel\d+$/.test(mode)) return TANK;
+        }
+        return ENEMY;
+    }
+
+    return { ArmedDrone, SplittingCell, StatusRound, TrapRocket, statusCollision, packetColor };
+};
