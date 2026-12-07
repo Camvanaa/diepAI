@@ -49,10 +49,16 @@ async (page) => {
         const legacy = await context.newPage();
         const sockets = [];
         legacy.on('websocket', ws => sockets.push(new URL(ws.url()).pathname));
+        // Match a static server with no charset in the response header. The HTML must declare its own.
+        await legacy.route(url => url.origin === base.origin && url.pathname === '/static/', async route => {
+            const response = await route.fetch();
+            await route.fulfill({ response, headers: { ...response.headers(), 'content-type': 'text/html' } });
+        });
         await legacy.goto(new URL('/static?keep=1', base).href);
         await legacy.waitForFunction(() => window.Game?.socket?.readyState === 1 && document.querySelector('#textInput')?.getBoundingClientRect().width > 0);
-        if (await legacy.title() !== 'diepAI · WASM reference' || !await legacy.locator('#source-link').isVisible() ||
-            await legacy.evaluate(() => !!window.__DIEP_NATIVE__) ||
+        const title = await legacy.title(), encoding = await legacy.evaluate(() => document.characterSet);
+        if (title !== 'diepAI · WASM reference' || encoding !== 'UTF-8') throw new Error(`Legacy title encoding: ${title} (${encoding})`);
+        if (!await legacy.locator('#source-link').isVisible() || await legacy.evaluate(() => !!window.__DIEP_NATIVE__) ||
             new URL(legacy.url()).pathname !== '/static/' || new URL(legacy.url()).search !== '?keep=1' || sockets.join() !== '/sandbox') {
             throw new Error('Legacy entry is not independently playable');
         }

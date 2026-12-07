@@ -83,6 +83,7 @@ for (const asset of ["app.js", "app.js.map"]) {
 const wasmHtml = fs.readFileSync(path.join(root, "diepcustom/client/index.html"), "utf8")
     .replace(/<title>[^<]*<\/title>/, "<title>diepAI · WASM reference</title>")
     .replace("<head>", `<head>
+        <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <style>
           html, body { margin: 0; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
@@ -96,6 +97,9 @@ const wasmHtml = fs.readFileSync(path.join(root, "diepcustom/client/index.html")
     .replace('src="./config.js"', 'src="/mix/config.js"');
 if (!wasmHtml.includes('src="/loader.js"') || !wasmHtml.includes('src="/mix/config.js"') || /(?:src|href)\s*=\s*"https?:/.test(wasmHtml)) {
     throw new Error("Review WASM page asset rewrites");
+}
+if (!Buffer.from(wasmHtml).subarray(0, 1024).includes('<meta charset="utf-8" />')) {
+    throw new Error("WASM page must declare UTF-8 in its first 1024 bytes");
 }
 fs.writeFileSync(path.join(mixDir, "legacy.html"), withSourceLink(wasmHtml.replace("</body>", "<!-- source link --></body>")));
 fs.writeFileSync(path.join(mixDir, "wasm.html"), wasmHtml.replace('<script src="/loader.js">',
