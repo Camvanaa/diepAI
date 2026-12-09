@@ -82,6 +82,7 @@ node client/dev-proxy.mjs 18184 18194
 
 - IP 入口配置在 [`deploy/diep-game-ip.nginx`](../deploy/diep-game-ip.nginx)：`/` 是纯 Native 首页，默认显示 `?perf=1` 的统计，`?perf=0` 可关。`/static/` 保留原 WASM 渲染和游戏逻辑，`/mix/` 仍只开一条游戏连接，默认不显示 Native 性能统计。三处 HTML 标题使用 `diepAI`，对照层保留原文案以便比对。`/native` 和 `/wasm`（含尾斜杠）不再提供独立入口。
 - Native 按 Home 打开控制台。命令结果（含 `bot_model` 多行列表）只进日志；击杀、回合、排队等游戏通知照常。用 [`test/native-console.playwright.js`](test/native-console.playwright.js) 检查日志与滚动；Headless Chromium 启动参数需保留浏览器滚动条（`ignoreDefaultArgs: ['--hide-scrollbars']`）才能拖滑块。
+- 局内聊天不走控制台或游戏通知。在 loopback 的 Native 首页执行 [`test/native-chat.playwright.js`](test/native-chat.playwright.js)，检查双客户端收发、房间隔离、中文输入法确认键、打字时的输入包和触屏布局。用不带聊天的后端并加 `?legacy=1` 验证聊天入口隐藏。协议与限流单测：`node --test client/test/room-chat.test.mjs`。
 - 部署前从当前上海服务端的校验包构建毒伤更新，见 [线上车型发布说明](../LIVE-TANKS.md#构建与回滚)。先备份服务端、Native／Mix 静态文件和现行 Nginx 配置。把首页文件装到 `/opt/diep-game/native-home`；游戏在空房窗口重启并通过健康检查后再切路由。发布后验证 `/`、`/static/` 和 `/mix/` 能连入游戏；对照房间、车型和模型不变。回滚一起恢复原文件和原路由。
 
 ## 上海服发布（2026-12-07）

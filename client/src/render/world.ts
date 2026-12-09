@@ -133,6 +133,7 @@ export class WorldRenderer {
 
     // Cached minimap screen bounds for non-overlapping HUD elements
     public readonly minimapRect = { x: 0, y: 0, size: 0, scale: 0 };
+    public minimapPlacement: "bottom-right" | "top-right" = "bottom-right";
 
     // Perf telemetry
     public readonly perf: FramePerfStats = {
@@ -786,6 +787,21 @@ export class WorldRenderer {
         }
     }
 
+    public isMinimapBoxVisible(state: WorldState): boolean {
+        return this.minimapRect.size > 0 && (!!state.getPlayer() || state.isShowingDeathScreen() || this.config.minimapViewport);
+    }
+
+    /** Bottom Y (CSS px) of the top-right minimap and its labels, or 0 when placed bottom-right/hidden. */
+    public minimapBottomY(state: WorldState): number {
+        const { y, size, scale: u } = this.minimapRect;
+        if (this.minimapPlacement !== "top-right" || size <= 0) return 0;
+        const hasPlayers = state.globalPlayerCount > 0;
+        if (this.isMinimapBoxVisible(state)) {
+            return y + size + (hasPlayers ? 51 : 33) * u;
+        }
+        return y + (hasPlayers ? 45 : 27) * u;
+    }
+
     public layoutMinimap(state: WorldState, width: number, height: number, dpr: number): void {
         const rect = this.minimapRect;
         if (!this.config.showMinimap || !state.arena) {
@@ -797,7 +813,9 @@ export class WorldRenderer {
         const size = Math.fround(175 * unit);
         const margin = Math.fround(20 * unit);
         rect.x = Math.fround(Math.fround(width - margin) - size) / dpr;
-        rect.y = Math.fround(Math.fround(height - margin) - size) / dpr;
+        rect.y = (this.minimapPlacement === "top-right"
+            ? margin
+            : Math.fround(Math.fround(height - margin) - size)) / dpr;
         rect.size = size / dpr;
         rect.scale = unit / dpr;
     }
@@ -809,14 +827,27 @@ export class WorldRenderer {
         if (!arena || mapSize <= 0) return;
 
         const right = mx + mapSize;
-        if (state.globalPlayerCount > 0) {
-            this.textCache.drawHudText(ctx, `${state.globalPlayerCount} players`, right, my - 17 * u, 16 * u, dpr, "right");
+        const topRight = this.minimapPlacement === "top-right";
+        const player = state.getPlayer();
+        const showBox = this.isMinimapBoxVisible(state);
+
+        if (!topRight) {
+            if (state.globalPlayerCount > 0) {
+                this.textCache.drawHudText(ctx, `${state.globalPlayerCount} players`, right, my - 17 * u, 16 * u, dpr, "right");
+            }
+            this.textCache.drawHudText(ctx, title, right, my - 41 * u, 20 * u, dpr, "right");
         }
-        this.textCache.drawHudText(ctx, title, right, my - 41 * u, 20 * u, dpr, "right");
 
         // f973 keeps the labels in the initial lobby, even on maps with global team markers.
-        const player = state.getPlayer();
-        if (!player && !state.isShowingDeathScreen() && !this.config.minimapViewport) return;
+        if (!showBox) {
+            if (topRight) {
+                this.textCache.drawHudText(ctx, title, right, my + 12 * u, 20 * u, dpr, "right");
+                if (state.globalPlayerCount > 0) {
+                    this.textCache.drawHudText(ctx, `${state.globalPlayerCount} players`, right, my + 33 * u, 15 * u, dpr, "right");
+                }
+            }
+            return;
+        }
 
         const aw = Math.max(1, arena.rightX - arena.leftX);
         const ah = Math.max(1, arena.bottomY - arena.topY);
@@ -871,6 +902,13 @@ export class WorldRenderer {
         ctx.strokeRect(mx, my, mapSize, mapSize);
 
         ctx.restore();
+
+        if (topRight) {
+            this.textCache.drawHudText(ctx, title, right, my + mapSize + 18 * u, 20 * u, dpr, "right");
+            if (state.globalPlayerCount > 0) {
+                this.textCache.drawHudText(ctx, `${state.globalPlayerCount} players`, right, my + mapSize + 39 * u, 15 * u, dpr, "right");
+            }
+        }
     }
 }
 

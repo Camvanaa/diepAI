@@ -14,6 +14,9 @@ export interface HudHitHandler {
     isTyping(): boolean;
     onEnterPressed(): void;
     onToggleUpgradeTree(): void;
+    isChatOpen?(): boolean;
+    onOpenChat?(): boolean;
+    onCloseChat?(): void;
     hasMenuTarget?(x: number, y: number): boolean;
     selectMenuTarget?(x: number, y: number): void;
 }
@@ -110,6 +113,7 @@ export class InputController {
     public resetHeld(clearToggles = false): void {
         this.clearKeys();
         this.devices.reset();
+        this.updateDevices();
         if (clearToggles) {
             this.autoFire = this.autoSpin = false;
             this.autoSpinAngle = 0;
@@ -118,11 +122,15 @@ export class InputController {
         this.sendImmediate(performance.now());
     }
 
+    private get overlayOpen(): boolean {
+        return !!this.hud.isConsoleOpen?.() || !!this.hud.isChatOpen?.();
+    }
+
     private updateDevices(): void {
         const state = this.net.state;
         this.devices.setScene(state.getPlayer()?.key ?? 0,
             state.isShowingDeathScreen() ? "Continue" : state.accepted && state.camera && !state.isAlive() && !state.isWaitingStart() ? "Play" : "",
-            this.blurred || (typeof document !== "undefined" && document.hidden) || !!this.hud.isConsoleOpen?.());
+            this.blurred || (typeof document !== "undefined" && document.hidden) || this.overlayOpen);
     }
 
     private bindEvents(): void {
@@ -130,7 +138,7 @@ export class InputController {
 
         // Track mouse on window so cursor never drops near window edges or DOM badges
         window.addEventListener("pointermove", (e) => {
-            if (e.pointerType === "touch") return;
+            if (e.pointerType === "touch" || this.hud.isChatOpen?.()) return;
             this.devices.takeDesktop();
             this.mouseScreenX = e.clientX - this.viewLeft;
             this.mouseScreenY = e.clientY - this.viewTop;
@@ -141,6 +149,10 @@ export class InputController {
         });
 
         canvas.addEventListener("mousedown", (e) => {
+            if (this.hud.isChatOpen?.()) {
+                e.preventDefault();
+                return;
+            }
             this.devices.takeDesktop();
             this.mouseScreenX = e.clientX - this.viewLeft;
             this.mouseScreenY = e.clientY - this.viewTop;
@@ -183,7 +195,7 @@ export class InputController {
         window.addEventListener(
             "wheel",
             (e) => {
-                if (this.hud.isConsoleOpen()) return;
+                if (this.overlayOpen) return;
                 if (e.deltaY !== 0) {
                     this.queueZoom(e.deltaY > 0 ? 1 : -1);
                 }
@@ -193,27 +205,41 @@ export class InputController {
 
         window.addEventListener("keydown", (e) => {
             if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-            this.devices.takeDesktop();
             // Home key toggles console regardless of focus
             if (e.code === "Home") {
+                if (e.repeat) return;
                 e.preventDefault();
                 this.hud.onToggleConsole();
                 this.updateDevices();
                 return;
             }
 
-            if (this.hud.isConsoleOpen() || this.hud.isTyping() || e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement) {
+            if (this.hud.isChatOpen?.()) {
+                if (e.key === "Escape" || e.code === "Escape") {
+                    e.preventDefault();
+                    this.hud.onCloseChat?.();
+                }
                 return;
             }
+            if (this.overlayOpen || this.hud.isTyping() || e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement) {
+                return;
+            }
+            this.devices.takeDesktop();
 
-            if (e.code === "Enter" && !e.repeat) {
+            if ((e.code === "Enter" || e.code === "NumpadEnter" || e.key === "Enter") && !e.repeat) {
                 if (!this.net.state.isAlive()) {
                     e.preventDefault();
                     this.hud.onEnterPressed();
                     return;
                 }
+                if (this.hud.onOpenChat?.()) {
+                    e.preventDefault();
+                    return;
+                }
             }
 
+            // Keys held before a chat/focus reset must be pressed anew, not resumed by OS repeat.
+            if (e.repeat && !this.keys.has(e.code)) return;
             if (
                 (e.code === "Tab" && this.net.state.isAlive()) ||
                 e.code === "Space" ||
@@ -329,7 +355,7 @@ export class InputController {
                 this.zoomTimer = null;
                 const clamped = Math.max(-10, Math.min(10, this.zoomPending));
                 this.zoomPending = 0;
-                if (clamped !== 0 && this.net.isOpen()) {
+                if (clamped !== 0 && this.net.isOpen() && !this.overlayOpen) {
                     this.net.sendCommand("bot_zoom", [String(clamped)]);
                 }
             }, 80);
@@ -343,7 +369,7 @@ export class InputController {
             this.autoSpinAngle = 0;
             this.autoSpinOffset = undefined;
         }
-        if (this.hud.isConsoleOpen?.() || this.devices.navigating) return 0;
+        if (this.overlayOpen || this.devices.navigating) return 0;
         if (this.blurred || (typeof document !== "undefined" && document.hidden)) {
             return this.autoFire ? InputFlags.leftclick : 0;
         }
@@ -379,7 +405,7 @@ export class InputController {
         ctx.flags = flags;
         ctx.mouseScreenX = this.mouseScreenX;
         ctx.mouseScreenY = this.mouseScreenY;
-        ctx.autoSpin = this.autoSpin && !this.devices.navigating;
+        ctx.autoSpin = this.autoSpin && !this.devices.navigating && !this.hud.isChatOpen?.();
         ctx.autoSpinAngle = this.autoSpinAngle;
         ctx.pingMs = pingMs;
         ctx.aimAngle = this.devices.aimAngle;
@@ -427,7 +453,7 @@ export class InputController {
         let mx = this.worldCursor.x;
         let my = this.worldCursor.y;
 
-        const aim = this.autoSpin && !this.devices.navigating ? this.autoSpinAngle : this.devices.aimAngle;
+        const aim = this.autoSpin && !this.devices.navigating && !this.hud.isChatOpen?.() ? this.autoSpinAngle : this.devices.aimAngle;
         if (aim !== undefined) {
             const player = this.net.state.getPlayer();
             if (player) {

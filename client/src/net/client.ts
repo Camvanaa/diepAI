@@ -1,3 +1,4 @@
+import { CHAT_CAPABILITY, CHAT_HEADER, CHAT_TEXT_LIMIT, ChatKind, type ChatEvent, cleanChatText, readChatEvent } from "../../../shared/roomChat";
 import { PacketWriter } from "../protocol/coder";
 import {
     AchievementDef,
@@ -23,6 +24,7 @@ export interface NetEvents {
     onAchievement?: (defs: AchievementDef[]) => void;
     onConsoleLog?: (line: string, color?: string) => void;
     onCommandReply?: DecodeCallbacks["onCommandReply"];
+    onChat?: (event: ChatEvent) => void;
 }
 
 const PING_THROTTLE_MS = 500;
@@ -57,6 +59,7 @@ export class DiepNetClient {
     private intentionalClose = false;
     private socketObserver: AbortController | null = null;
     private sampleClock: number | undefined;
+    private chatSupported = false;
     private events: NetEvents;
     private apiBase: string;
     private wsBase: string;
@@ -248,6 +251,13 @@ export class DiepNetClient {
     }
 
     private receivePacket(buf: Uint8Array): void {
+        if (buf[0] === CHAT_HEADER) {
+            if (this.passive || !this.state.accepted) return;
+            const event = readChatEvent(buf);
+            if (event?.kind === ChatKind.Ready) this.chatSupported = true;
+            if (event && this.chatSupported) this.events.onChat?.(event);
+            return;
+        }
         const arrival = performance.now();
         // f403 reads the frame's cached clock; f405 refreshes it after decoding a message.
         const now = this.sampleClock ?? arrival;
@@ -286,6 +296,7 @@ export class DiepNetClient {
 
     public disconnect(intentional = true): void {
         this.intentionalClose = intentional;
+        this.chatSupported = false;
         this.sampleClock = undefined;
         this.socketObserver?.abort();
         this.socketObserver = null;
@@ -365,7 +376,20 @@ export class DiepNetClient {
         const pw = typeof window !== "undefined" ? window.localStorage.getItem("password") || "" : "";
         const w = this.writer.reset();
         w.u8(ServerBound.Init).stringNT(BUILD_HASH).stringNT(pw).stringNT("").vu(0);
+        if (!this.passive) w.stringNT(CHAT_CAPABILITY);
         this.sendRaw(w.viewBytes());
+    }
+
+    public get canChat(): boolean {
+        return this.chatSupported && this.status === "connected" && this.isOpen() &&
+            this.state.accepted && this.state.isAlive() && !this.state.isWaitingStart();
+    }
+
+    public sendChat(id: number, draft: string): boolean {
+        const text = cleanChatText(draft);
+        if (!this.canChat || !text || text.length > CHAT_TEXT_LIMIT) return false;
+        const w = this.writer.reset().u8(CHAT_HEADER).u8(id).stringNT(text);
+        return this.sendRaw(w.viewBytes());
     }
 
     public sendInput(flags: number, mouseWorldX: number, mouseWorldY: number): void {

@@ -21,11 +21,13 @@ node client/test/serve-teams.mjs 18196
 
 In a second terminal, run `node client/dev-proxy.mjs 18186 18196`, then open <http://127.0.0.1:18186/>. Both servers bind to loopback. The optional WASM view also needs access to the original WASM host.
 
+To try room chat, open two Native tabs in the same room and spawn in both. Press **Enter** or tap **Chat** to write, **Enter** or **Send** to send, and **Esc** or **×** to close. Typing pauses your tank controls, not the match. Each message is limited to 160 UTF-16 units; the last 50 messages are kept in the current connection only. The chat entry is hidden in the lobby, on death, and on servers without chat support.
+
 For AI rooms, build with `node bot/build.mjs` and provide a compatible `.dpol` policy. Then run from the `diepcustom/` directory with `HOST=127.0.0.1 PORT=18196 BOT_POLICY=/absolute/path/to/policy.dpol node ../bot/out/server.js`. Production models, training runs and recorded player matches are not included.
 
 ## Source for the Shanghai release
 
-The [release build guide](SHANGHAI-SOURCE.md) reproduces the live Shanghai server bundle and the frontend, with the pinned upstream source, local changes and artifact checksums. This release fixes repeated FFA achievement notices: repeated score events do not retrigger an unlock, and counter achievements notify only at their threshold. Native saves progress in the browser, without affecting the server's event stream or normal gameplay notices.
+The [release build guide](SHANGHAI-SOURCE.md) reproduces the historical Shanghai v5 bundle and explains how to [add room chat to a packaged Shanghai backend](SHANGHAI-SOURCE.md#build-the-shanghai-server-with-room-chat). Native saves FFA achievements in the browser without affecting the server's event stream or normal gameplay notices.
 
 ## License
 

@@ -33,24 +33,186 @@
             transform: translate(-50%, -50%);
             font: 700 36px Ubuntu, system-ui, sans-serif;
             color: #ffffff;
-            text-shadow: -2px -2px 0 #333, 2px -2px 0 #333, -2px 2px 0 #333, 2px 2px 0 #333;
+            -webkit-text-stroke: 5px #555555;
+            paint-order: stroke fill;
             z-index: 50;
             pointer-events: none;
         }
+        /* Native diep.io flat vector HUD chrome (matches Canvas HudTiles: 7/12 flat bevel, #555 border, outlined Ubuntu) */
+        .diep-tile {
+            --diep-face: #adadad;
+            box-sizing: border-box;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            min-height: 26px;
+            padding: 0 10px;
+            border: 2.5px solid #555555;
+            border-radius: 4px;
+            background-color: var(--diep-face);
+            background-image: linear-gradient(
+                to bottom,
+                transparent 0 58.33%,
+                rgba(0, 0, 0, 0.2) 58.33% 100%
+            );
+            color: #ffffff;
+            font: 700 12.5px/1 Ubuntu, system-ui, sans-serif;
+            -webkit-text-stroke: 2.6px #333333;
+            paint-order: stroke fill;
+            letter-spacing: 0.01em;
+            cursor: pointer;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .diep-tile[hidden] {
+            display: none;
+        }
+        .diep-tile-primary {
+            --diep-face: #00b2e1;
+            border-width: 3px;
+        }
+        .diep-tile-close {
+            --diep-face: #adadad;
+            min-width: 24px;
+            min-height: 22px;
+            padding: 0;
+            font-size: 15px;
+        }
+        .diep-tile:active:not(:disabled),
+        .diep-tile[aria-expanded="true"] {
+            background-image: linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0.24) 0 58.33%,
+                rgba(0, 0, 0, 0.12) 58.33% 100%
+            );
+        }
+        .diep-tile:disabled {
+            opacity: 0.55;
+            cursor: default;
+        }
+        .diep-tile:focus-visible {
+            outline: 2px solid #00b2e1;
+            outline-offset: 1px;
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .diep-tile:hover:not(:disabled) {
+                background-image: linear-gradient(
+                    to bottom,
+                    rgba(0, 0, 0, 0.1) 0 58.33%,
+                    rgba(0, 0, 0, 0.28) 58.33% 100%
+                );
+            }
+            .diep-tile-close:hover:not(:disabled) {
+                --diep-face: #ff8e8e;
+            }
+        }
+
+        /* Top-left Console toggle button */
+        #console-toggle {
+            position: absolute;
+            top: 5px;
+            left: 8px;
+            z-index: 95;
+            min-width: 36px;
+            min-height: 24px;
+            padding: 0 7px;
+            opacity: 0.82;
+        }
+        #console-toggle .console-toggle-icon {
+            font: 700 12px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            letter-spacing: -0.04em;
+        }
+        #console-toggle .console-toggle-label {
+            display: none;
+        }
+        #console-toggle[aria-expanded="true"] {
+            --diep-face: #8efffb;
+            opacity: 1;
+        }
+        @media (min-width: 1760px) {
+            #console-toggle {
+                padding: 0 10px;
+            }
+            #console-toggle .console-toggle-label {
+                display: inline;
+            }
+        }
+        @media (max-width: 759px) {
+            #console-toggle {
+                top: 24px;
+                left: 8px;
+            }
+        }
+        @media (hover: hover) and (pointer: fine) {
+            #console-toggle:hover {
+                opacity: 1;
+            }
+        }
+
+        /* Top-left framed Console window (native diep.io flat vector panel) */
         #nativeConsole:not([hidden]) {
             display: flex;
             flex-direction: column;
             position: absolute;
-            inset: 0 0 auto;
+            top: 35px;
+            left: 8px;
             box-sizing: border-box;
-            height: 42%;
-            min-height: min(220px, 100%);
+            width: min(540px, calc(100% - 16px));
+            height: min(330px, calc(100% - 48px));
+            min-height: min(190px, calc(100% - 44px));
             z-index: 100;
-            background: rgba(16, 18, 24, .94);
-            color: #e6edf3;
+            border: 3px solid #555555;
+            border-radius: 6px;
+            background: rgba(32, 32, 32, 0.82);
+            color: #f4f4f4;
             color-scheme: dark;
-            border-bottom: 2px solid #4c5665;
-            font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            overflow: hidden;
+            font: 600 12.5px/1.48 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        }
+        .console-header,
+        .room-chat-header {
+            display: flex;
+            flex: none;
+            align-items: center;
+            gap: 8px;
+            padding: 4px 6px 4px 10px;
+            background-color: #777777;
+            background-image: linear-gradient(
+                to bottom,
+                transparent 0 58.33%,
+                rgba(0, 0, 0, 0.2) 58.33% 100%
+            );
+            border-bottom: 3px solid #555555;
+            user-select: none;
+        }
+        .console-title,
+        .room-chat-title {
+            color: #ffffff;
+            font: 700 13px/1.1 Ubuntu, system-ui, sans-serif;
+            -webkit-text-stroke: 2.6px #333333;
+            paint-order: stroke fill;
+        }
+        .console-hint,
+        .room-chat-hint {
+            margin-right: auto;
+            padding: 2px 5px;
+            border: 1.5px solid rgba(51, 51, 51, 0.72);
+            border-radius: 3px;
+            background: rgba(0, 0, 0, 0.24);
+            color: rgba(255, 255, 255, 0.88);
+            font: 700 10.5px/1 Ubuntu, system-ui, sans-serif;
+            text-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
+        }
+        .console-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .console-clear {
+            min-height: 22px;
+            padding: 0 8px;
+            font-size: 11.5px;
         }
         #nativeConsoleLog {
             flex: 1;
@@ -59,40 +221,213 @@
             overscroll-behavior: contain;
             overflow-anchor: none;
             scrollbar-gutter: stable;
-            scrollbar-color: #8394ad #202735;
-            padding: 10px 14px;
+            scrollbar-color: rgba(255, 255, 255, 0.35) rgba(0, 0, 0, 0.22);
+            padding: 8px 12px;
             white-space: pre-wrap;
             overflow-wrap: anywhere;
+            text-shadow: 0 1px 0 rgba(0, 0, 0, 0.78);
         }
         .console-bar {
             display: flex;
             flex: none;
             align-items: center;
-            gap: 8px;
-            padding: 6px 10px;
-            border-top: 1px solid #3b4350;
+            gap: 6px;
+            padding: 6px 8px;
+            background: rgba(54, 54, 54, 0.9);
+            border-top: 3px solid #555555;
         }
-        .console-bar span { color: #6cf0ec; font-weight: 700; }
+        .console-prompt {
+            color: #8efffb;
+            font: 700 15px/1 Ubuntu, system-ui, sans-serif;
+            -webkit-text-stroke: 2.5px #333333;
+            paint-order: stroke fill;
+            user-select: none;
+        }
         .console-bar input {
             flex: 1;
             min-width: 0;
-            background: transparent;
-            border: 0;
-            color: inherit;
-            font: inherit;
-        }
-        .console-bar button {
-            font: inherit;
-            color: inherit;
-            background: #202735;
-            border: 1px solid #59687b;
+            box-sizing: border-box;
+            min-height: 28px;
+            padding: 0 8px;
+            background: rgba(20, 20, 20, 0.85);
+            border: 2.5px solid #555555;
             border-radius: 4px;
-            cursor: pointer;
+            color: #ffffff;
+            font: inherit;
         }
-        #nativeConsole :focus-visible { outline: 1px solid #8ec8ff; outline-offset: -1px; }
+        .console-bar input:focus {
+            outline: none;
+            border-color: #8efffb;
+            background: rgba(14, 14, 14, 0.94);
+        }
+        .console-bar input::placeholder {
+            color: rgba(255, 255, 255, 0.45);
+        }
+        .console-run {
+            min-height: 28px;
+            padding: 0 12px;
+        }
+        #nativeConsole :focus-visible {
+            outline: 2px solid #8efffb;
+            outline-offset: -1px;
+        }
+        .console-bar input:focus-visible {
+            outline: none;
+        }
+        @media (max-width: 759px) {
+            #nativeConsole:not([hidden]) {
+                top: 62px;
+                height: min(290px, calc(100% - 72px));
+            }
+        }
+        @media (max-height: 360px) {
+            #nativeConsole:not([hidden]) {
+                top: 6px;
+                height: calc(100% - 12px);
+            }
+        }
         @media (pointer: coarse) {
-            .console-bar input { font-size: 16px; }
-            .console-bar button { min-height: 44px; }
+            #console-toggle { min-width: 38px; min-height: 32px; font-size: 13px; }
+            .console-bar input { font-size: 16px; min-height: 44px; }
+            #nativeConsole .console-run { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+            #nativeConsole .console-clear,
+            #nativeConsole .console-close { min-height: 34px; min-width: 34px; }
+        }
+
+        /* Bottom-right Room Chat (native diep.io sibling of Console) */
+        #room-chat:not([hidden]) {
+            position: absolute;
+            right: var(--chat-right, 16px);
+            bottom: var(--chat-bottom, 16px);
+            z-index: 24;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 6px;
+            width: min(328px, calc(100% - var(--chat-right, 16px) - 10px));
+            pointer-events: none;
+            color: #ffffff;
+            font: 700 13px/1.38 Ubuntu, system-ui, sans-serif;
+        }
+        #room-chat-toggle {
+            pointer-events: auto;
+            min-width: 62px;
+            min-height: 26px;
+            padding: 0 12px;
+            opacity: 0.84;
+        }
+        @media (hover: hover) and (pointer: fine) {
+            #room-chat-toggle:hover:not(:disabled) {
+                opacity: 1;
+            }
+        }
+        #room-chat-panel:not([hidden]) {
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            box-sizing: border-box;
+            width: 100%;
+            max-height: min(258px, var(--chat-space, 258px));
+            border: 3px solid #555555;
+            border-radius: 6px;
+            background: rgba(32, 32, 32, 0.82);
+            color-scheme: dark;
+            overflow: hidden;
+        }
+        #room-chat-log {
+            flex: 1;
+            min-height: 44px;
+            padding: 7px 10px;
+            overflow: auto;
+            overscroll-behavior: contain;
+            scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+            touch-action: pan-y;
+        }
+        #room-chat-log .room-chat-line + .room-chat-line {
+            margin-top: 4px;
+        }
+        .room-chat-line {
+            overflow-wrap: anywhere;
+            white-space: pre-wrap;
+            color: #ffffff;
+            text-shadow: 0 1px 0 #222222, 0 -1px 0 #222222, 1px 0 0 #222222, -1px 0 0 #222222;
+        }
+        .room-chat-name { color: #8efffb; }
+        [data-self] .room-chat-name { color: #ffeb8e; }
+        #room-chat-status {
+            padding: 3px 10px;
+            background: rgba(54, 54, 54, 0.92);
+            border-top: 2px solid #555555;
+            font-size: 12px;
+            color: #ffde43;
+            text-shadow: 0 1px 0 #222222;
+        }
+        #room-chat-empty {
+            color: rgba(255, 255, 255, 0.62);
+            font-size: 12.5px;
+            text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
+        }
+        form.room-chat-bar {
+            display: flex;
+            flex: none;
+            align-items: center;
+            gap: 5px;
+            padding: 6px;
+            background: rgba(54, 54, 54, 0.9);
+            border-top: 3px solid #555555;
+        }
+        #room-chat-input {
+            box-sizing: border-box;
+            flex: 1;
+            min-width: 0;
+            min-height: 30px;
+            padding: 0 8px;
+            border: 3px solid #555555;
+            border-radius: 4px;
+            background: #eeeeee;
+            color: #222222;
+            font: 700 13px/1.3 Ubuntu, system-ui, sans-serif;
+        }
+        #room-chat-input:focus {
+            background: #ffffff;
+            outline: none;
+            border-color: #333333;
+        }
+        #room-chat-input::placeholder {
+            color: #777777;
+        }
+        #room-chat-send {
+            min-height: 30px;
+            padding: 0 12px;
+            font-size: 12.5px;
+        }
+        #room-chat-recent:not([hidden]) {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 4px;
+            width: 100%;
+        }
+        #room-chat-recent .room-chat-line {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            box-sizing: border-box;
+            max-width: 100%;
+            padding: 4px 10px;
+            overflow: hidden;
+            border: 2.5px solid #555555;
+            border-radius: 5px;
+            background: rgba(32, 32, 32, 0.74);
+        }
+        @media (max-height: 260px) {
+            .room-chat-header { display: none; }
+        }
+        @media (any-pointer: coarse) {
+            #room-chat-toggle { min-height: 44px; min-width: 68px; font-size: 14px; }
+            #room-chat-send, #room-chat-input { min-height: 44px; }
+            #room-chat-close { min-width: 36px; min-height: 34px; }
+            #room-chat-input { font-size: 16px; }
         }
     </style>
 </head>
@@ -100,6 +435,29 @@
     <main id="game-stage" class="game-viewport">
         <span id="loading">Loading...</span>
         <canvas id="canvas"></canvas>
+        <template id="room-chat-template">
+            <section id="room-chat" aria-label="Room chat" hidden>
+                <div id="room-chat-recent" aria-hidden="true" hidden></div>
+                <div id="room-chat-panel" hidden>
+                    <header class="room-chat-header">
+                        <span class="room-chat-title">Room Chat</span>
+                        <span class="room-chat-hint">Enter · Esc</span>
+                        <button id="room-chat-close" class="diep-tile diep-tile-close" type="button" aria-label="Close chat" title="Close chat (Esc)">×</button>
+                    </header>
+                    <div id="room-chat-log" role="log" aria-label="Room messages" tabindex="0">
+                        <div id="room-chat-empty">No messages yet.</div>
+                    </div>
+                    <div id="room-chat-status" role="status" hidden></div>
+                    <form class="room-chat-bar">
+                        <input id="room-chat-input" type="text" aria-label="Chat message" placeholder="Type a message…"
+                            enterkeyhint="send" autocapitalize="none" autocomplete="off" spellcheck="false" />
+                        <button id="room-chat-send" class="diep-tile diep-tile-primary" type="submit">Send</button>
+                    </form>
+                </div>
+                <button id="room-chat-toggle" class="diep-tile" type="button" aria-controls="room-chat-panel" aria-expanded="false"
+                    aria-keyshortcuts="Enter" title="Room chat (Enter)">Chat</button>
+            </section>
+        </template>
         <!-- source link -->
     </main>
     <script src="./app.js"></script>

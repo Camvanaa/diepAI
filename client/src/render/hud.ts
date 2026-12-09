@@ -94,6 +94,8 @@ export class HudRenderer {
     public upgradesIgnored = false;
     public showClassTree = false;
     public observeMenuTargets = false;
+    public topRightBottom = 0;
+    public perfLeftOffset = 6;
 
     private hitboxes: Hitbox[] = [];
     private mouseX = 0;
@@ -140,7 +142,6 @@ export class HudRenderer {
     private palette: ColorPalette;
     private textCache: TextCache;
     private input: InputController | null = null;
-    private onToggleConsole: () => void;
 
     public constructor(
         canvas: HTMLCanvasElement,
@@ -148,15 +149,15 @@ export class HudRenderer {
         renderer: WorldRenderer,
         palette: ColorPalette,
         textCache: TextCache,
-        onToggleConsole: () => void,
+        _onToggleConsole?: () => void,
         private readonly interactive = true,
     ) {
         this.canvas = canvas;
         this.net = net;
         this.renderer = renderer;
+        this.renderer.minimapPlacement = interactive ? "top-right" : "bottom-right";
         this.palette = palette;
         this.textCache = textCache;
-        this.onToggleConsole = onToggleConsole;
         this.sourceLink = interactive ? document.getElementById("source-link") : null;
 
         // Keep native form controls for typing/IME and keyboard/touch. Canvas supplies the reference chrome.
@@ -265,8 +266,14 @@ export class HudRenderer {
                 width: `${touch ? this.lobbyInputW - 10 : this.lobbyInputW * .96}px`, height: `${this.lobbyInputH}px`, fontSize, lineHeight: fontSize });
             this.playBtn.classList.toggle("mobile-play", touch);
             this.playBtn.textContent = touch ? "Play" : "";
-            Object.assign(this.playBtn.style, { left: `${cx}px`, top: `${cy + (touch ? this.lobbyInputH / 2 + 28 : 39 * u)}px`,
-                width: `${Math.max(92, 180 * u)}px`, height: `${Math.max(touch ? 44 : 22, 31 * u)}px` });
+            Object.assign(this.playBtn.style, {
+                left: `${cx}px`,
+                top: `${cy + (touch ? this.lobbyInputH / 2 + 28 : 39 * u)}px`,
+                width: `${Math.max(92, 180 * u)}px`,
+                height: `${Math.max(touch ? 44 : 22, 31 * u)}px`,
+                border: touch ? "" : "0",
+                background: touch ? "" : "none",
+            });
             this.layoutModeButtons(width / dpr, u);
         }
 
@@ -492,7 +499,7 @@ export class HudRenderer {
             if (this.showClassTree) {
                 this.drawClassTreeOverlay(ctx, state, viewW, viewH, now, dpr);
             }
-            if (this.interactive) this.drawModeHints(ctx, viewW, viewH);
+            if (this.interactive) this.drawModeHints(ctx, state, viewW, viewH);
         }
 
         // 4. Waiting countdown screen
@@ -513,13 +520,10 @@ export class HudRenderer {
             this.deathSummary = null;
         }
 
-        // 6. FPS / Perf telemetry (top-left like WASM)
+        // 6. FPS / Perf telemetry (top-left, right of console toggle button on desktop)
         if (this.renderer.config.showFps || this.renderer.config.showPerf) {
             this.drawPerfHud(ctx, state, viewW, viewH, alive);
         }
-
-        // 7. Console button pill (cleanly above minimap labels)
-        if (this.interactive) this.drawConsoleToggleHint(ctx, viewW, viewH);
     }
 
     private drawNotifications(ctx: CanvasRenderingContext2D, state: WorldState, now: number, scale: number, top: number): void {
@@ -549,6 +553,13 @@ export class HudRenderer {
         ctx.restore();
     }
 
+    private scoreboardTopY(state: WorldState): number {
+        const u = this.renderer.uiScale;
+        if (this.renderer.minimapPlacement !== "top-right") return 32 * u;
+        const mapBottom = this.renderer.minimapBottomY(state);
+        return mapBottom > 0 ? mapBottom + 24 * u : 32 * u;
+    }
+
     private drawBaseHud(ctx: CanvasRenderingContext2D, state: WorldState, w: number, h: number, dpr: number, now: number, dtSec: number, previousShade: number): void {
         const arena = state.arena;
         const rows = this.showScoreboard && arena && (arena.arenaFlags & ArenaFlags.hiddenScores) === 0
@@ -559,14 +570,23 @@ export class HudRenderer {
         const { width, height } = ctx.canvas;
         this.renderer.layoutMinimap(state, width, height, dpr);
         const map = this.renderer.minimapRect;
-        if ((!rows && !bars && !stats && !map.size) || !width || !height) return;
+        const topMap = this.renderer.minimapPlacement === "top-right";
+        if ((!rows && !bars && !stats && !map.size) || !width || !height) {
+            this.topRightBottom = 0;
+            return;
+        }
         const u = this.renderer.uiScale;
+        const mapBottom = topMap ? this.renderer.minimapBottomY(state) : 0;
+        const titleY = this.scoreboardTopY(state);
         // Full-width bands preserve clipped long labels. Vertical bounds include the caps, icon and
         // the biggest label's bitmap (40u * 1.4, centered 91u above the bottom).
-        const rowHeight = rows > 0 ? Math.ceil((65 + 25 * (rows - 1) + 16) * u * dpr + 2) : 0;
+        const rowBottomCss = rows > 0 ? titleY + (33 + 25 * (rows - 1) + 16) * u : 0;
+        const rowHeight = rows > 0 ? Math.ceil(rowBottomCss * dpr + 2) : 0;
         const barHeight = bars ? Math.ceil((91 + 28) * u * dpr + 2) : 0;
-        // Top of the minimap title bitmap is at roughly y - (41 + 14) * map.scale.
-        const mapHeight = map.size > 0 ? height - Math.floor((map.y - 55 * map.scale) * dpr - 2) : 0;
+        const mapTopHeight = topMap && map.size > 0 ? Math.ceil((mapBottom + 4) * dpr + 2) : 0;
+        // Top of the legacy bottom-right minimap title bitmap is at roughly y - (41 + 14) * map.scale.
+        const mapBottomHeight = !topMap && map.size > 0 ? height - Math.floor((map.y - 55 * map.scale) * dpr - 2) : 0;
+        this.topRightBottom = topMap ? Math.max(mapBottom, rowBottomCss) : rowBottomCss;
         const statUnit = hudUnit(ctx.canvas, dpr);
         const scale = statUnit * dpr;
         let noteTop = 0, noteHeight = 0;
@@ -577,9 +597,9 @@ export class HudRenderer {
             const labelHeight = Math.max(1, Math.floor(font * 1.4));
             noteHeight = Math.ceil(noteTop + font / 2 + (notes - 1) * (labelHeight + 5 * scale) + Math.ceil(labelHeight / 2) + 1);
         }
-        const topHeight = Math.min(height, Math.max(rowHeight, noteHeight));
+        const topHeight = Math.min(height, Math.max(rowHeight, mapTopHeight, noteHeight));
         const statHeight = stats ? Math.ceil(255 * statUnit * dpr + 2) : 0;
-        const bottomHeight = Math.min(height, Math.max(barHeight, mapHeight, statHeight));
+        const bottomHeight = Math.min(height, Math.max(barHeight, mapBottomHeight, statHeight));
         const bottomY = height - bottomHeight;
 
         ctx.save();
@@ -597,6 +617,7 @@ export class HudRenderer {
         } else {
             if (topHeight > 0) {
                 const hud = this.scoreboardSurface = prepareHudSurface(this.scoreboardSurface, width, topHeight, dpr, 0);
+                if (topMap) this.renderer.drawMinimap(hud, state, dpr, this.interactive ? undefined : "diep.io");
                 if (rows) this.drawScoreboard(hud, state, w, dpr);
                 if (notes) this.drawNotifications(hud, state, now, scale, noteTop);
                 ctx.drawImage(hud.canvas, 0, 0);
@@ -604,7 +625,7 @@ export class HudRenderer {
             if (bottomHeight > 0) {
                 const hud = this.bottomSurface = prepareHudSurface(this.bottomSurface, width, bottomHeight, dpr, bottomY);
                 if (stats) this.drawStatUpgrades(hud, state, h, statUnit, dpr);
-                this.renderer.drawMinimap(hud, state, dpr, this.interactive ? undefined : "diep.io");
+                if (!topMap) this.renderer.drawMinimap(hud, state, dpr, this.interactive ? undefined : "diep.io");
                 if (bars) this.drawLevelAndScoreBar(hud, state, w, h, dpr, dtSec);
                 ctx.drawImage(hud.canvas, 0, bottomY);
             }
@@ -626,12 +647,13 @@ export class HudRenderer {
         const x1 = viewW - 30 * u + halfPixel;
         const x0 = x1 - barLen;
         const centerX = (x0 + x1) * 0.5;
+        const titleY = this.scoreboardTopY(state);
 
         ctx.save();
-        this.textCache.drawHudText(ctx, "Scoreboard", centerX - halfPixel, 32 * u, 24 * u, dpr);
+        this.textCache.drawHudText(ctx, "Scoreboard", centerX - halfPixel, titleY, 24 * u, dpr);
 
         const maxScore = arena.scoreboardScores[0];
-        let y = 65 * u + halfPixel;
+        let y = titleY + 33 * u + halfPixel;
         const rowPitch = 25 * u;
 
         ctx.lineCap = "round";
@@ -1068,16 +1090,33 @@ export class HudRenderer {
         const y = (viewH - h) * 0.5;
 
         ctx.save();
-        ctx.fillStyle = "rgba(25, 28, 36, 0.85)";
+        ctx.fillStyle = "rgba(32, 32, 32, 0.78)";
         ctx.strokeStyle = "#555555";
-        ctx.lineWidth = 3;
-        drawRoundedRect(ctx, x, y, w, h, 10);
+        ctx.lineWidth = 4;
+        drawRoundedRect(ctx, x, y, w, h, 6);
         ctx.fill();
         ctx.stroke();
 
-        this.textCache.drawOutlined(ctx, `Class Info: ${current.name} (Press Y to close)`, viewW * 0.5, y + 24, 17, "#ffffff", "#222222", 0.2, "center");
+        // Matching flat diep.io two-tone header strip
+        const headerH = 38;
+        ctx.save();
+        drawRoundedRect(ctx, x + 2, y + 2, w - 4, headerH, 4);
+        ctx.clip();
+        ctx.fillStyle = "#6e6e6e";
+        ctx.fillRect(x, y, w, headerH);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.2)";
+        ctx.fillRect(x, y + headerH * (7 / 12), w, headerH * (5 / 12));
+        ctx.restore();
+        ctx.strokeStyle = "#555555";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x, y + headerH);
+        ctx.lineTo(x + w, y + headerH);
+        ctx.stroke();
 
-        this.tankSprites.draw(ctx, current, this.palette, x + 110, y + h * .52,
+        this.textCache.drawOutlined(ctx, `Class Info: ${current.name} (Press Y to close)`, viewW * 0.5, y + headerH * 0.5, 16, "#ffffff", "#222222", 0.22, "center");
+
+        this.tankSprites.draw(ctx, current, this.palette, x + 110, y + headerH + (h - headerH) * .5,
             .52 * dpr, dpr, this.reducedMotion ? 0 : now * .0005, false);
 
         const ups = (current.upgrades || [])
@@ -1085,7 +1124,7 @@ export class HudRenderer {
             .filter((d): d is TankDef => d !== null);
 
         if (ups.length === 0) {
-            this.textCache.drawOutlined(ctx, "Max Tier Tank", x + w * 0.62, y + h * 0.52, 16, "#ffe869", "#222222", 0.2, "center");
+            this.textCache.drawOutlined(ctx, "Max Tier Tank", x + w * 0.62, y + headerH + (h - headerH) * .5, 16, "#ffeb8e", "#222222", 0.22, "center");
         } else {
             const cols = Math.min(4, ups.length);
             const spacing = Math.min(115, (w - 220) / cols);
@@ -1095,29 +1134,31 @@ export class HudRenderer {
                 const col = i % cols;
                 const row = Math.floor(i / cols);
                 const ux = sx + col * spacing + spacing * 0.4;
-                const uy = y + 95 + row * 105;
+                const uy = y + 98 + row * 105;
                 this.tankSprites.draw(ctx, u, this.palette, ux, uy, .24 * dpr, dpr, this.reducedMotion ? 0 : now * .0007, false);
-                this.textCache.drawOutlined(ctx, `${u.name}`, ux, uy + 36, 12, "#ffffff", "#222222", 0.2, "center");
-                this.textCache.drawOutlined(ctx, `Lv ${u.levelRequirement}`, ux, uy + 50, 10.5, "#ffe869", "#222222", 0.2, "center");
+                this.textCache.drawOutlined(ctx, `${u.name}`, ux, uy + 36, 12, "#ffffff", "#222222", 0.22, "center");
+                this.textCache.drawOutlined(ctx, `Lv ${u.levelRequirement}`, ux, uy + 50, 10.5, "#ffeb8e", "#222222", 0.22, "center");
             }
         }
         ctx.restore();
     }
 
-    private drawModeHints(ctx: CanvasRenderingContext2D, viewW: number, viewH: number): void {
+    private drawModeHints(ctx: CanvasRenderingContext2D, state: WorldState, viewW: number, viewH: number): void {
         if (!this.input) return;
         const badges: string[] = [];
         if (this.input.autoFire) badges.push("Auto Fire: ON (E)");
         if (this.input.autoSpin) badges.push("Auto Spin: ON (C)");
         if (badges.length === 0) return;
 
+        const u = this.renderer.uiScale;
+        const hasName = !!state.getPlayer()?.name;
         this.textCache.drawOutlined(
             ctx,
             badges.join("   "),
             viewW * 0.5,
-            viewH - 86,
-            12,
-            "#ffe869",
+            viewH - (hasName ? 124 : 84) * u,
+            Math.max(11, Math.round(13 * u)),
+            "#ffeb8e",
             "#333333",
             0.22,
             "center"
@@ -1162,7 +1203,7 @@ export class HudRenderer {
         const continueY = cy + 99 * u;
         const touch = this.interactive && this.touchPreference.matches;
         if (touch) {
-            this.tiles.draw(ctx, cx, continueY, 1, dpr, 138, 40, 7, "#213b4e", "#333333", false);
+            this.tiles.draw(ctx, cx, continueY, 1, dpr, 138, 40, 7, "#00b2e1", "#555555", false);
             this.textCache.drawHudText(ctx, "Continue", cx, continueY, 16, dpr);
         } else this.textCache.drawHudText(ctx, "(press enter to continue)", cx, continueY, 18 * u, dpr);
         ctx.restore();
@@ -1189,41 +1230,18 @@ export class HudRenderer {
         const text = !this.renderer.config.showPerf ? fps : compact
             ? `${fps} · ${this.net.pingMs}ms · R${p.renderMs.toFixed(1)}ms · D${state.lastDecodeUs.toFixed(0)}µs · ${p.visibleEntities}/${p.totalEntities}`
             : `${fps} · ${this.net.pingMs} ms · render ${p.renderMs.toFixed(2)} ms · decode ${state.lastDecodeUs.toFixed(0)} µs · ent ${p.visibleEntities}/${p.totalEntities}`;
+        const x = compact || !this.interactive ? 6 : this.perfLeftOffset;
+        const y = compact && !alive ? (this.sourceLink && !this.sourceLink.hidden ? viewH - 48 : viewH - 12) : compact ? 10 : 12;
         this.textCache.drawOutlinedDirect(
             ctx,
             text,
-            6,
-            compact && !alive ? viewH - 12 : 10,
-            compact ? 12 : 13.5,
+            x,
+            y,
+            compact ? 12 : 13,
             "#ffffff",
             "#000000",
             0.2,
             "left"
         );
-    }
-
-    private drawConsoleToggleHint(ctx: CanvasRenderingContext2D, viewW: number, viewH: number): void {
-        const u = this.renderer.uiScale;
-        const w = Math.round(74 * u);
-        const h = Math.round(22 * u);
-        const mm = this.renderer.minimapRect;
-        const x = viewW - w - Math.round(20 * u);
-        // Placed above the game title and player count.
-        const y = mm.size > 0 ? mm.y - Math.round(74 * u) : viewH - Math.round(42 * u);
-        if (y < 100) return;
-
-        const hover = this.mouseX >= x && this.mouseX <= x + w && this.mouseY >= y && this.mouseY <= y + h;
-        ctx.fillStyle = hover ? "rgba(0,0,0,0.52)" : "rgba(0,0,0,0.24)";
-        drawRoundedRect(ctx, x, y, w, h, 4);
-        ctx.fill();
-        this.textCache.drawOutlined(ctx, "Console", x + w * 0.5, y + h * 0.5, Math.round(11 * u), "rgba(255,255,255,0.9)", "#222222", 0.22, "center");
-        this.hitboxes.push({
-            x,
-            y,
-            w,
-            h,
-            cursor: "pointer",
-            onClick: () => this.onToggleConsole(),
-        });
     }
 }

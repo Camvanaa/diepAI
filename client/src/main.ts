@@ -6,6 +6,7 @@ import { HudRenderer } from "./render/hud";
 import { TextCache } from "./render/textCache";
 import { type FrameInputContext, WorldRenderer } from "./render/world";
 import { GameConsole } from "./ui/console";
+import { RoomChat } from "./ui/roomChat";
 import { fitVisibleViewport } from "./ui/viewport";
 
 interface MixInputSnapshot extends FrameInputContext {
@@ -79,6 +80,12 @@ async function bootstrap(): Promise<void> {
 
     let hud!: HudRenderer;
     let gameConsole!: GameConsole;
+    let roomChat: RoomChat | undefined;
+    const toggleConsole = () => {
+        roomChat?.close();
+        gameConsole.toggle();
+        inputCtrl?.resetHeld();
+    };
 
     const net = new DiepNetClient({
         onMetadataLoaded: () => {
@@ -86,6 +93,7 @@ async function bootstrap(): Promise<void> {
             hud?.refreshServerButtons();
         },
         onStatusChange: (status, detail) => {
+            if (status !== "connected") roomChat?.reset();
             if (status === "connecting") {
                 renderer.resetCamera();
                 if (!mix) inputCtrl?.resetHeld(true);
@@ -101,7 +109,12 @@ async function bootstrap(): Promise<void> {
             hud?.updateActiveModeButton();
         },
         onUpdate: (_tick, now) => {
+            roomChat?.setAvailable(net.canChat);
             inputCtrl?.onServerUpdate(now);
+        },
+        onChat: (event) => {
+            roomChat?.setAvailable(net.canChat);
+            roomChat?.receive(event);
         },
         onAchievement: (defs) => {
             const now = performance.now();
@@ -119,7 +132,7 @@ async function bootstrap(): Promise<void> {
     renderer.config.showPerf = params.has("perf") ? params.get("perf") !== "0" : !mix;
     renderer.config.showFps = renderer.config.showPerf || (params.has("fps") && params.get("fps") !== "0");
 
-    hud = new HudRenderer(canvas, net, renderer, palette, textCache, () => gameConsole.toggle(), !mix);
+    hud = new HudRenderer(canvas, net, renderer, palette, textCache, toggleConsole, !mix);
 
     gameConsole = new GameConsole(net, renderer, palette, {
         get showUpgrades() {
@@ -136,7 +149,16 @@ async function bootstrap(): Promise<void> {
         },
         onRetinaChange: resize,
         onSpawn: (name) => hud.triggerSpawn(name),
+        onToggle: toggleConsole,
+        showToggle: !mix,
     }, stage);
+
+    // Cached HTML from before the release is still playable with the new bundle.
+    const chatTemplate = stage.querySelector<HTMLTemplateElement>("#room-chat-template");
+    if (!mix && chatTemplate?.content.firstElementChild) roomChat = new RoomChat(stage, chatTemplate, (id, text) => net.sendChat(id, text), open => {
+        if (open && gameConsole.isOpen) gameConsole.setOpen(false);
+        inputCtrl?.resetHeld();
+    });
 
     inputCtrl = new InputController(
         canvas,
@@ -147,10 +169,13 @@ async function bootstrap(): Promise<void> {
             onPointerMove: (x, y) => hud.onPointerMove(x, y),
             hasMenuTarget: (x, y) => hud.hasMenuTarget(x, y),
             selectMenuTarget: (x, y) => hud.selectMenuTarget(x, y),
-            onToggleConsole: () => gameConsole.toggle(),
+            onToggleConsole: toggleConsole,
             isConsoleOpen: () => gameConsole.isOpen,
             isTyping: () => hud.isTyping(),
             onEnterPressed: () => hud.onEnterPressed(),
+            isChatOpen: () => roomChat?.isOpen ?? false,
+            onOpenChat: () => roomChat?.open() ?? false,
+            onCloseChat: () => roomChat?.close(),
             onToggleUpgradeTree: () => {
                 hud.showClassTree = !hud.showClassTree;
             },
@@ -240,7 +265,9 @@ async function bootstrap(): Promise<void> {
         renderer.render(ctx, net.state, viewW, viewH, dpr, now, dtSec, inputCtx, true);
         // Translate only the decorative menu clock between the two independent iframe time origins.
         const previewNow = reference ? now + (performance.timeOrigin - reference.performance.timeOrigin) : now;
+        hud.perfLeftOffset = gameConsole.toggleRight;
         hud.render(ctx, net.state, viewW, viewH, dpr, now, dtSec, previewNow);
+        roomChat?.layout(viewW, viewH, hud.topRightBottom, renderer.minimapRect);
 
         requestAnimationFrame(frame);
     };

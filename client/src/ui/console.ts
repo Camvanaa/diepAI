@@ -7,6 +7,8 @@ export interface ConvarOptions {
     showScoreboard: boolean;
     onRetinaChange: () => void;
     onSpawn: (name: string) => void;
+    onToggle?: () => void;
+    showToggle?: boolean;
 }
 
 interface LocalCmd {
@@ -58,7 +60,8 @@ function parseHexColor(v: string): number | null {
 
 export class GameConsole {
     public isOpen = false;
-    private root: HTMLDivElement;
+    private root: HTMLElement;
+    private toggleBtn?: HTMLButtonElement;
     private logEl: HTMLDivElement;
     private inputEl: HTMLInputElement;
     private history: string[] = [];
@@ -86,11 +89,74 @@ export class GameConsole {
         this.registerConvars();
         this.registerCommands();
 
-        this.root = document.createElement("div");
+        if (opts.showToggle !== false) {
+            const btn = this.toggleBtn = document.createElement("button");
+            btn.id = "console-toggle";
+            btn.className = "diep-tile";
+            btn.type = "button";
+            btn.setAttribute("aria-controls", "nativeConsole");
+            btn.setAttribute("aria-expanded", "false");
+            btn.setAttribute("aria-label", "Console");
+            btn.setAttribute("aria-keyshortcuts", "Home");
+            btn.title = "Console (Home)";
+
+            const icon = document.createElement("span");
+            icon.className = "console-toggle-icon";
+            icon.setAttribute("aria-hidden", "true");
+            icon.textContent = ">_";
+
+            const label = document.createElement("span");
+            label.className = "console-toggle-label";
+            label.textContent = "Console";
+
+            btn.append(icon, label);
+            btn.addEventListener("click", () => {
+                btn.blur();
+                if (this.opts.onToggle) this.opts.onToggle();
+                else this.toggle();
+            });
+            stage.appendChild(btn);
+        }
+
+        this.root = document.createElement("section");
         this.root.id = "nativeConsole";
         this.root.hidden = true;
         this.root.setAttribute("role", "region");
         this.root.setAttribute("aria-label", "Game console");
+
+        const header = document.createElement("header");
+        header.className = "console-header";
+
+        const title = document.createElement("span");
+        title.className = "console-title";
+        title.textContent = "Console";
+
+        const hint = document.createElement("span");
+        hint.className = "console-hint";
+        hint.textContent = "Home · Esc";
+
+        const actions = document.createElement("span");
+        actions.className = "console-actions";
+
+        const clearBtn = document.createElement("button");
+        clearBtn.type = "button";
+        clearBtn.className = "diep-tile console-clear";
+        clearBtn.textContent = "Clear";
+        clearBtn.addEventListener("click", () => {
+            this.logEl.textContent = "";
+            this.inputEl.focus({ preventScroll: true });
+        });
+
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "diep-tile diep-tile-close console-close";
+        close.textContent = "×";
+        close.setAttribute("aria-label", "Close console");
+        close.title = "Close console (Home / Esc)";
+        close.addEventListener("click", () => this.setOpen(false));
+
+        actions.append(clearBtn, close);
+        header.append(title, hint, actions);
 
         this.logEl = document.createElement("div");
         this.logEl.id = "nativeConsoleLog";
@@ -98,28 +164,50 @@ export class GameConsole {
         this.logEl.setAttribute("role", "region");
         this.logEl.setAttribute("aria-label", "Console output");
 
-        const bar = document.createElement("div");
+        const bar = document.createElement("form");
         bar.className = "console-bar";
 
         const prompt = document.createElement("span");
+        prompt.className = "console-prompt";
         prompt.textContent = ">";
         prompt.setAttribute("aria-hidden", "true");
 
         this.inputEl = document.createElement("input");
         this.inputEl.type = "text";
         this.inputEl.setAttribute("aria-label", "Console command");
-        this.inputEl.placeholder = "Enter command (Tab to autocomplete, Home/Esc to close, 'help' for list)";
+        this.inputEl.placeholder = "Type command ('help', Tab to autocomplete)…";
         this.inputEl.autocomplete = "off";
         this.inputEl.autocapitalize = "none";
         this.inputEl.enterKeyHint = "send";
         this.inputEl.spellcheck = false;
 
-        const close = document.createElement("button");
-        close.type = "button";
-        close.textContent = "Close";
-        close.addEventListener("click", () => this.setOpen(false));
-        bar.append(prompt, this.inputEl, close);
-        this.root.append(this.logEl, bar);
+        const submitLine = () => {
+            const line = this.inputEl.value.trim();
+            this.inputEl.value = "";
+            if (line) {
+                this.history.push(line);
+                if (this.history.length > 100) this.history.shift();
+                this.historyIdx = this.history.length;
+                this.log(`> ${line}`, "#8efffb");
+                this.execute(line);
+            }
+            this.inputEl.focus({ preventScroll: true });
+        };
+
+        const runBtn = document.createElement("button");
+        runBtn.type = "submit";
+        runBtn.className = "diep-tile diep-tile-primary console-run";
+        runBtn.textContent = "Run";
+        runBtn.addEventListener("mousedown", (e) => {
+            if (document.activeElement === this.inputEl) e.preventDefault();
+        });
+
+        bar.addEventListener("submit", (e) => {
+            e.preventDefault();
+            submitLine();
+        });
+        bar.append(prompt, this.inputEl, runBtn);
+        this.root.append(header, this.logEl, bar);
         stage.appendChild(this.root);
 
         this.root.addEventListener("keydown", (e) => {
@@ -136,17 +224,9 @@ export class GameConsole {
         });
         this.inputEl.addEventListener("keydown", (e) => {
             if (e.isComposing || e.keyCode === 229) return;
-            if (e.code === "Enter") {
+            if (e.code === "Enter" || e.code === "NumpadEnter") {
                 e.preventDefault();
-                const line = this.inputEl.value.trim();
-                this.inputEl.value = "";
-                if (line) {
-                    this.history.push(line);
-                    if (this.history.length > 100) this.history.shift();
-                    this.historyIdx = this.history.length;
-                    this.log(`> ${line}`, "#8ec8ff");
-                    this.execute(line);
-                }
+                submitLine();
                 return;
             }
             if (e.code === "ArrowUp") {
@@ -174,7 +254,7 @@ export class GameConsole {
             }
         });
 
-        this.log("Pure-Native DiepCustom Client ready (0 WASM). Type 'help' for commands.", "#98f06c");
+        this.log("Pure-Native DiepCustom Client ready (0 WASM). Type 'help' for commands.", "#85e37d");
     }
 
     private registerConvars(): void {
@@ -390,6 +470,12 @@ export class GameConsole {
         });
     }
 
+    public get toggleRight(): number {
+        const btn = this.toggleBtn;
+        if (!btn || btn.hidden || !btn.offsetWidth) return 6;
+        return btn.offsetLeft + btn.offsetWidth + 10;
+    }
+
     public toggle(): void {
         this.setOpen(!this.isOpen);
     }
@@ -397,13 +483,19 @@ export class GameConsole {
     public setOpen(open: boolean): void {
         this.isOpen = open;
         this.root.hidden = !open;
+        this.toggleBtn?.setAttribute("aria-expanded", String(open));
         if (open) {
             this.inputEl.focus({ preventScroll: true });
             this.logEl.scrollTop = this.logEl.scrollHeight;
+        } else {
+            const active = document.activeElement;
+            if (active instanceof HTMLElement && (this.root.contains(active) || active === this.toggleBtn)) {
+                active.blur();
+            }
         }
     }
 
-    public log(text: string, color = "#e6edf3"): void {
+    public log(text: string, color = "#f2f2f2"): void {
         const log = this.logEl;
         const top = this.isOpen ? log.scrollTop : 0;
         const follow = this.isOpen && log.scrollHeight - log.clientHeight - top <= 2;
@@ -460,7 +552,7 @@ export class GameConsole {
         if (this.net.isOpen()) {
             this.net.sendCommand(cmd, args);
         } else {
-            this.log(`Not connected; cannot send command '${cmd}'`, "#ff8888");
+            this.log(`Not connected; cannot send command '${cmd}'`, "#ff8e8e");
         }
     }
 
