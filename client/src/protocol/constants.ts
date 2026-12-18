@@ -103,6 +103,7 @@ export const enum StyleFlags {
     isCachable = 1 << 5,
     showsAboveParent = 1 << 6,
     hasNoDmgIndicator = 1 << 7,
+    landmineOutline = 1 << 8,
 }
 
 export const enum PositionFlags {

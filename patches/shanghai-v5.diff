@@ -1,5 +1,5 @@
 diff --git a/bot/src/bot.ts b/bot/src/bot.ts
-index b81b05a..6f10d1f 100644
+index f63f5f8..6f10d1f 100644
 --- a/bot/src/bot.ts
 +++ b/bot/src/bot.ts
 @@ -11,8 +11,9 @@ import { Inputs } from "../../diepcustom/src/Entity/AI";
@@ -14,7 +14,15 @@ index b81b05a..6f10d1f 100644
  import { encodeFleet, FLEET, FLEET_OL, fleetHello, X_DIM } from "../../env/src/fleet";
  import { AGENT_BUILD, AGENT_TANK, makeBuild, OpponentSpec, ROSTER, statLimits, tankId } from "../../env/src/roster";
  import { Controller, makeController } from "../../env/src/scripted";
-@@ -98,6 +99,22 @@ function pickSpawn(game: GameServer, others: TankBody[]): { x: number; y: number
+@@ -20,7 +21,6 @@ import { modelName, Policy } from "./policy";
+ import type { Recorder } from "./recorder";
+ import type { DuelRoom } from "./rooms";
+ import { retire, Spectators } from "./spectator";
+-import { opacityFor } from "../../shared/landmine";
+ 
+ export const MAX_BOTS = 4;
+ export const MAX_SCRIPTED = 4;
+@@ -99,6 +99,22 @@ function pickSpawn(game: GameServer, others: TankBody[]): { x: number; y: number
      return best;
  }
  
@@ -37,7 +45,7 @@ index b81b05a..6f10d1f 100644
  /** Hot-reloading holder for the policy file shared by all bots. */
  export class PolicyStore {
      public policy: Policy;
-@@ -119,13 +136,16 @@ export class PolicyStore {
+@@ -120,13 +136,16 @@ export class PolicyStore {
              p.name = `Fleet ${(p.header.samples / 1e6).toFixed(3)}M`;
              return p;
          }
@@ -56,7 +64,7 @@ index b81b05a..6f10d1f 100644
      }
  
      /** Reloads the file if it changed; checked at most once every 10 s. */
-@@ -184,29 +204,45 @@ export class ModelLibrary {
+@@ -185,29 +204,45 @@ export class ModelLibrary {
          }) ?? null;
      }
  
@@ -111,7 +119,7 @@ index b81b05a..6f10d1f 100644
      const d = policy.act(obs, 0, temp);
      const forced = cls === FLEET_OL && m.finish && finishOff(st, view, m.game.tick);
      if (forced) { d.btn = 2; d.anchor = 1; d.offset = 0; }
-@@ -218,7 +254,7 @@ function driveDecision(m: BotManager, tank: TankBody, policy: Policy, cls: numbe
+@@ -219,7 +254,7 @@ function driveDecision(m: BotManager, tank: TankBody, policy: Policy, cls: numbe
  
  interface PlayerPilot {
      policy: Policy; cls: number; body: TankBody | null; state: SelfState;
@@ -120,7 +128,7 @@ index b81b05a..6f10d1f 100644
  }
  
  export class OverlordBot {
-@@ -235,6 +271,7 @@ export class OverlordBot {
+@@ -236,6 +271,7 @@ export class OverlordBot {
      private respawnAt = 0;
      private obs = new Float32Array(OBS_DIM + X_DIM);
      private cls = FLEET_OL;
@@ -128,7 +136,7 @@ index b81b05a..6f10d1f 100644
  
      public constructor(private manager: BotManager, public name: string, public serial: number) {}
  
-@@ -258,6 +295,7 @@ export class OverlordBot {
+@@ -259,6 +295,7 @@ export class OverlordBot {
              game.broadcastMessage(`Spec AI: ${entry.name} · Lv45 · ${build} · ${this.manager.policy.name}`, 0x8ac6ff, 6000, "spec-spawn");
          }
          this.st = newSelfState(p.x, p.y);
@@ -136,7 +144,7 @@ index b81b05a..6f10d1f 100644
          tank.inputs.mouse.set(p);
          this.view = null;
          this.move = 0;
-@@ -283,7 +321,7 @@ export class OverlordBot {
+@@ -284,7 +321,7 @@ export class OverlordBot {
          const tank = this.tank as TankBody;
          if (game.tick >= this.nextDecision) {
              this.nextDecision = game.tick + FRAMESKIP;
@@ -145,7 +153,16 @@ index b81b05a..6f10d1f 100644
              this.view = view;
              this.move = d.move;
              this.manager.recorder?.step(this.serial, this.life, tank, d, this.view, this.st, this.obs, policy, forced);
-@@ -410,7 +448,7 @@ export class BotManager {
+@@ -346,7 +383,7 @@ export class ScriptedTank {
+         let enemy: TankBody | null = null;
+         let best = Infinity;
+         for (const t of liveTanks(game)) {
+-            if (t === self || opacityFor(t, self) === 0) continue;
++            if (t === self || t.styleData.values.opacity === 0) continue;
+             const dx = t.positionData.values.x - self.positionData.values.x;
+             const dy = t.positionData.values.y - self.positionData.values.y;
+             if (Math.abs(dx) > vw || Math.abs(dy) > vh) continue;
+@@ -411,7 +448,7 @@ export class BotManager {
      /** Bind to the seated player, never to the room policy. Respawns get fresh memory. */
      public startPilot(c: Client, policy: Policy, cls: number) {
          c.inputs.flags = c.inputs.cachedFlags = 0; c.inputs.movement.set({ x: 0, y: 0 });
@@ -154,7 +171,7 @@ index b81b05a..6f10d1f 100644
          this.recorder?.pilotChanged(c,policy.name);
      }
  
-@@ -420,10 +458,10 @@ export class BotManager {
+@@ -421,10 +458,10 @@ export class BotManager {
          const t=c.camera?.cameraData.values.player;
          if (!TankBody.isTank(t) || !isAlive(t)) return;
          if (t.cameraEntity.getClient() !== c || t.inputs !== c.inputs || t.currentTank !== FLEET[p.cls].id) { this.stopPilot(c); return; }
@@ -328,11 +345,58 @@ index cb7b44d..4efd19e 100644
          }
      }
  
+diff --git a/env/src/obs.ts b/env/src/obs.ts
+index b0cea56..7cff3b0 100644
+--- a/env/src/obs.ts
++++ b/env/src/obs.ts
+@@ -10,7 +10,6 @@ import Crasher from "../../diepcustom/src/Entity/Shape/Crasher";
+ import { StyleFlags } from "../../diepcustom/src/Const/Enums";
+ import { NAMED_SLOTS, tankSlot, TANK_SLOTS } from "./roster";
+ import { FRAMESKIP, N_MOVE, N_BTN } from "./action";
+-import { opacityFor } from "../../shared/landmine";
+ 
+ export const S_DIM = 96;
+ export const T_MAX = 64;
+@@ -362,7 +361,7 @@ export function encode(game: GameServer, self: TankBody, st: SelfState, out: Flo
+         const e = inner[id];
+         if (!e || e.hash === 0 || !(e instanceof ObjectEntity)) continue;
+         if (e === self || e.isChild || e.deletionAnimation || !e.isPhysical) continue;
+-        if (opacityFor(e, self) === 0) continue;
++        if (e.styleData.values.opacity === 0) continue;
+         const ph = e.physicsData.values;
+         const halfW = ph.sides === 2 ? ph.size / 2 : ph.size;
+         const halfH = ph.sides === 2 ? ph.width / 2 : ph.size;
+@@ -416,7 +415,7 @@ export function encode(game: GameServer, self: TankBody, st: SelfState, out: Flo
+             out[o + 16] = mh > 0 ? hd.values.health / mh : 0;
+             out[o + 17] = Math.log1p(Math.max(0, mh)) / 7;
+         }
+-        out[o + 18] = opacityFor(e, self);
++        out[o + 18] = e.styleData.values.opacity;
+         const ang = e.positionData.values.angle;
+         out[o + 19] = Math.cos(ang);
+         out[o + 20] = Math.sin(ang);
 diff --git a/env/src/scripted.ts b/env/src/scripted.ts
-index b22145a..e50f13e 100644
+index 3bd54c9..e50f13e 100644
 --- a/env/src/scripted.ts
 +++ b/env/src/scripted.ts
-@@ -546,222 +546,12 @@ class Rammer extends Base {
+@@ -7,7 +7,6 @@ import { InputFlags } from "../../diepcustom/src/Const/Enums";
+ import { moveX, moveY, pointerFrame, quantizeMove, repelMouse } from "./action";
+ import { viewExtents } from "./obs";
+ import type { Ctrl, Tactic } from "./roster";
+-import { opacityFor } from "../../shared/landmine";
+ 
+ export interface Controller {
+     /** Called before every game tick; must set movement each tick (the engine clears it). */
+@@ -49,7 +48,7 @@ function gauss() {
+ 
+ /** On this tank's screen, which is centred on its camera (a zooming Predator looks 1500 ahead). */
+ function canSee(self: TankBody, other: TankBody | null): other is TankBody {
+-    if (!other || other.hash === 0 || other.deletionAnimation || opacityFor(other, self) === 0) return false;
++    if (!other || other.hash === 0 || other.deletionAnimation || other.styleData.values.opacity === 0) return false;
+     const cam = self.cameraEntity.cameraData.values;
+     const [vw, vh] = viewExtents(cam.FOV);
+     const dx = Math.abs(other.positionData.values.x - cam.cameraX);
+@@ -547,222 +546,12 @@ class Rammer extends Base {
  }
  
  /** Distance from a screen centre to the edge of its [-w, w] x [-h, h] box at angle `a`. */

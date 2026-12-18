@@ -20,6 +20,7 @@ import { modelName, Policy } from "./policy";
 import type { Recorder } from "./recorder";
 import type { DuelRoom } from "./rooms";
 import { retire, Spectators } from "./spectator";
+import { opacityFor } from "../../shared/landmine";
 
 export const MAX_BOTS = 4;
 export const MAX_SCRIPTED = 4;
@@ -345,7 +346,7 @@ export class ScriptedTank {
         let enemy: TankBody | null = null;
         let best = Infinity;
         for (const t of liveTanks(game)) {
-            if (t === self || t.styleData.values.opacity === 0) continue;
+            if (t === self || opacityFor(t, self) === 0) continue;
             const dx = t.positionData.values.x - self.positionData.values.x;
             const dy = t.positionData.values.y - self.positionData.values.y;
             if (Math.abs(dx) > vw || Math.abs(dy) > vh) continue;

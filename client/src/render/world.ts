@@ -303,7 +303,7 @@ export class WorldRenderer {
         for (const e of state.entities.values()) {
             const isObj = (e.mask & ComponentBit.Physics) !== 0 && (e.mask & ComponentBit.Position) !== 0;
             if (!isObj) continue;
-            this.overlays.include(e);
+            if (!(e.styleFlags & StyleFlags.landmineOutline) || e.key === state.camera?.playerKey) this.overlays.include(e);
 
             if ((e.physFlags & PhysicsFlags.showsOnMap) !== 0) {
                 minimapEntities.push(e);
@@ -625,6 +625,7 @@ export class WorldRenderer {
 
     /** Resolves the root's effects once; descendants use the same flash until the next frame. */
     private drawRootEntity(target: EntityDrawTarget, e: ClientEntity, now: number): number {
+        if (e.styleFlags & StyleFlags.landmineOutline) return this.drawLandmineOutline(target, e);
         // Exact WASM Func 433: damage flash is evaluated on the root entity and inherited by all children!
         let rootDmgFlash = 0;
         if (e.lastDamageMs > 0) {
@@ -638,6 +639,34 @@ export class WorldRenderer {
             (Math.trunc((now - e.flashStartMs) / 100.0) & 1) !== 0;
 
         return this.drawEntityTree(target, e, 0, rootDmgFlash, rootInvincFlash);
+    }
+
+    /** Stroke the two rotating guards in one pass so overlapping edges stay faint. */
+    private drawLandmineOutline(target: EntityDrawTarget, e: ClientEntity): number {
+        if (!e.renderOpacity) return 0;
+        const { ctx, scale, originX, originY } = target;
+        ctx.save();
+        ctx.setTransform(scale, 0, 0, scale, e.worldX * scale + originX, e.worldY * scale + originY);
+        ctx.globalAlpha = e.renderOpacity;
+        ctx.lineWidth = Math.max(2, e.renderBorderWidth * 0.4);
+        ctx.strokeStyle = this.palette.get(e.color).stroke;
+        ctx.beginPath();
+        for (const guard of e.childrenBelow) {
+            if (guard.sides !== 6) continue;
+            const r = guard.renderSize * Math.SQRT2;
+            for (let i = 0; i < 6; i++) {
+                const angle = guard.worldAngle + i * PI2 / 6;
+                const x = Math.cos(angle) * r, y = Math.sin(angle) * r;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+        }
+        ctx.moveTo(e.renderSize, 0);
+        ctx.arc(0, 0, e.renderSize, 0, PI2);
+        ctx.stroke();
+        ctx.restore();
+        return 1;
     }
 
     private drawEntityTree(

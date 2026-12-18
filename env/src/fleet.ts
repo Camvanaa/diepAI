@@ -41,7 +41,7 @@ export interface FleetEntry {
     zoom: boolean;
     invis: boolean;
     auto: boolean;
-    /** No barrels and no turrets (Smasher, Spike, Landmine): only movement matters. */
+    /** No barrels or turrets. Landmine can still use the secondary action to cloak. */
     bodyOnly: boolean;
     necro: boolean;
     swarm: boolean;

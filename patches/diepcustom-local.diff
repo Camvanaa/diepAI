@@ -95,3 +95,141 @@ index 6478eb7..322bcf7 100644
          this.arenaData.values.flags |= ArenaFlags.canUseCheats;
          this.state = ArenaState.OPEN; // Sandbox should start instantly, no countdown
          this.game.enableAchievements = false;
+diff --git a/src/Entity/AI.ts b/src/Entity/AI.ts
+index 4b74c2d..c1acb8a 100644
+--- a/src/Entity/AI.ts
++++ b/src/Entity/AI.ts
+@@ -18,4 +18,5 @@
+ 
+ import GameServer from "../Game";
++import { LANDMINE_OUTLINE, opacityFor } from "../../../shared/landmine";
+ import Vector, { VectorAbstract } from "../Physics/Vector";
+ import ObjectEntity from "./Object";
+@@ -126,4 +127,8 @@ export class AI {
+     /* Finds the closest entity in a different team */
+     public findTarget(tick: number) {
++        // Also drop a cloaked target between normal acquisition scans.
++        if (this.target && this.target.styleData.values.flags & LANDMINE_OUTLINE &&
++            !opacityFor(this.target, this.owner.rootParent)) this.target = null;
++
+         // If there's a target interval, wait a cycle till looking for new target
+         if (this._findTargetInterval !== 0 && ((tick + this._aiHash) % this._findTargetInterval) !== 1) {
+@@ -182,4 +187,5 @@ export class AI {
+                 // Check if target is own team
+                 if (entity.relationsData.values.team === team) continue;
++                if (entity.styleData.values.flags & LANDMINE_OUTLINE && !opacityFor(entity, this.owner.rootParent)) continue;
+                 // Check if target has a collider
+                 if (entity.physicsData.values.sides === 0) continue;
+diff --git a/src/Entity/Tank/TankBody.ts b/src/Entity/Tank/TankBody.ts
+index 284e2ae..768b08f 100644
+--- a/src/Entity/Tank/TankBody.ts
++++ b/src/Entity/Tank/TankBody.ts
+@@ -38,5 +38,6 @@ import { DevTank } from "../../Const/DevTankDefinitions";
+ import { Inputs } from "../AI";
+ import { ArenaState } from "../../Native/Arena";
+-import { AccessLevel, maxPlayerLevel } from "../../config";
++import { AccessLevel, maxPlayerLevel, tps } from "../../config";
++import { LandmineCloak } from "../../../../shared/landmine";
+ 
+ /**
+@@ -75,4 +76,5 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+     /** The current tank definition / tank id. */
+     private _currentTank: Tank | DevTank = Tank.Basic;
++    private cloak?: LandmineCloak;
+     /** Sets tanks to be invulnerable - example, godmode, or AC */
+     public isInvulnerable: boolean = false;
+@@ -135,4 +137,6 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+         if (!tank) throw new TypeError(`Invalid tank ID: ${tank}`);
+ 
++        this.cloak?.end(this, false);
++        if (tank.name === "Landmine") this.cloak ??= new LandmineCloak(tps);
+         this.definition = tank;
+         if (!Entity.exists(camera)) throw new Error("No camera");
+@@ -187,5 +191,6 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+         const client = camera.getClient();
+         if (client) {
+-            if (tank.upgradeMessage) client.notify(tank.upgradeMessage, 0x000000, 10000);
++            if (tank.name === "Landmine") client.notify("Hold right click to cloak for up to 20s (+20% speed). Cooldown 30s.", 0x000000, 10000);
++            else if (tank.upgradeMessage) client.notify(tank.upgradeMessage, 0x000000, 10000);
+             
+             if (this.game.enableAchievements) {
+@@ -266,5 +271,7 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+     /** See LivingEntity.receiveDamage */
+     public receiveDamage(source: LivingEntity, amount: number): void {
+-        if (amount > 0 && this.damageReduction !== 0) {
++        if (this.cloak?.active) {
++            this.cloak.damageTaken(this, amount);
++        } else if (amount > 0 && this.damageReduction !== 0) {
+             if (this.game.tick !== this.lastDamageTick && this.styleData.values.opacity < 1) {
+                 this.styleData.opacity += visibilityRateDamage;
+@@ -298,5 +305,5 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+         // Movement speed
+         this.cameraEntity.cameraData.movementSpeed =
+-        this.definition.speed * 2.55 * Math.pow(1.07, this.cameraEntity.cameraData.values.statLevels.values[Stat.MovementSpeed]) / Math.pow(1.015, this.cameraEntity.cameraData.values.level - 1);
++        this.definition.speed * (this.cloak?.speed ?? 1) * 2.55 * Math.pow(1.07, this.cameraEntity.cameraData.values.statLevels.values[Stat.MovementSpeed]) / Math.pow(1.015, this.cameraEntity.cameraData.values.level - 1);
+ 
+         for (const barrel of this.barrels) barrel.calculateStatData();
+@@ -314,4 +321,5 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+     /** Destroys the tank body. Extends LivivingEntity.destroy(animate); */
+     public destroy(animate=true) {
++        this.cloak?.end(this, false);
+         // Stats etc
+         if (!animate && Entity.exists(this.cameraEntity)) {
+@@ -352,4 +360,5 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+ 
+         if (this.inputs.deleted) {
++            this.cloak?.end(this);
+             if (this.cameraEntity.cameraData.values.level <= 5) return this.destroy();
+             this.lastDamageTick = tick;
+@@ -375,5 +384,7 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+         } else if (this.cameraEntity.cameraData.values.flags & CameraFlags.usesCameraCoords) this.cameraEntity.cameraData.flags ^= CameraFlags.usesCameraCoords;
+ 
+-        if (this.definition.flags.invisibility) {
++        if (this.definition.name === "Landmine") {
++            this.cloak!.update(this, !!(this.inputs.flags & InputFlags.rightclick));
++        } else if (this.definition.flags.invisibility) {
+             if (this.inputs.flags & InputFlags.leftclick) this.styleData.opacity += this.definition.visibilityRateShooting;
+ 
+diff --git a/src/Native/Camera.ts b/src/Native/Camera.ts
+index bf209a6..686bf9d 100644
+--- a/src/Native/Camera.ts
++++ b/src/Native/Camera.ts
+@@ -32,4 +32,5 @@ import { removeFast } from "../util";
+ import { compileCreation, compileUpdate } from "./UpcreateCompiler";
+ import { maxPlayerLevel } from "../config";
++import { LANDMINE_OUTLINE, opacityFor } from "../../../shared/landmine";
+ 
+ /**
+@@ -298,5 +299,5 @@ export default class ClientCamera extends CameraEntity {
+                     entity.positionData.values.y - size < b
+                 ) {
+-                    if (entity !== this.cameraData.values.player && !(entity.styleData.values.opacity === 0 && !entity.deletionAnimation)) { // Invisible tanks shouldn't be sent
++                    if (entity !== this.cameraData.values.player && (entity.deletionAnimation || opacityFor(entity, this.cameraData.values.player) > 0)) {
+                         entitiesInRange.push(entity);
+                     }
+@@ -329,5 +330,6 @@ export default class ClientCamera extends CameraEntity {
+                 if (entity.entityState & EntityStateFlags.needsDelete) deletes.push({hash: entity.hash, id: entity.id, noDelete: true});
+                 creations.push(entity);
+-            } else if (entity.entityState & EntityStateFlags.needsUpdate) {
++            } else if (entity.entityState & EntityStateFlags.needsUpdate || (entity.styleData && entity.styleData.values.flags & LANDMINE_OUTLINE)) {
++                // The observer can move even when the cloaked tank is stationary.
+                 updates.push(entity);
+             }
+diff --git a/src/Native/UpcreateCompiler.ts b/src/Native/UpcreateCompiler.ts
+index 99b6c5e..5076b14 100644
+--- a/src/Native/UpcreateCompiler.ts
++++ b/src/Native/UpcreateCompiler.ts
+@@ -24,2 +24,3 @@ import { CameraEntity } from "./Camera";
+ import { Entity } from "./Entity";
++import { LANDMINE_OUTLINE, opacityFor } from "../../../shared/landmine";
+ 
+@@ -110,3 +111,3 @@ export const compileCreation = (camera: CameraEntity, w: Writer, entity: Entity)
+     if (hasCamera) w.float(entity.cameraData.values.cameraY);
+-    if (hasStyle) w.float(entity.styleData.values.opacity);
++    if (hasStyle) w.float(opacityFor(entity, camera.cameraData.values.player));
+     if (hasBarrel) w.float(entity.barrelData.values.reloadTime);
+@@ -198,3 +199,3 @@ export const compileUpdate = (camera: Camera, w: Writer, entity: Entity) => {
+     if (hasCamera) if (entity.cameraData.state[13]) {w.u8((51 - at) ^ 1); at = 51; w.float(entity.cameraData.values.cameraY);};
+-    if (hasStyle) if (entity.styleData.state[3]) {w.u8((52 - at) ^ 1); at = 52; w.float(entity.styleData.values.opacity);};
++    if (hasStyle) if (entity.styleData.state[3] || entity.styleData.values.flags & LANDMINE_OUTLINE) {w.u8((52 - at) ^ 1); at = 52; w.float(opacityFor(entity, camera.cameraData.values.player));};
+     if (hasBarrel) if (entity.barrelData.state[1]) {w.u8((53 - at) ^ 1); at = 53; w.float(entity.barrelData.values.reloadTime);};

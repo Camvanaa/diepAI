@@ -56,6 +56,24 @@ function entityScene(fixture) {
     return { renderer, shape, state };
 }
 
+test('nearby cloaked Landmine draws only one faint stroke for both guards and the body', () => {
+    const { shape, renderer, state } = entityScene(readFixture('wasm-flash'));
+    const tank = shape(100, 3, 4, 0, 0, 1, 0, 1 | (1 << 8), { opacity: 0.175 });
+    for (const id of [4, 5]) shape(100, id, 2, 0, 0, 0, 3, 1, { sides: 6, angle: id });
+    const strokes = [];
+    let guards = 0, circles = 0;
+    const ctx = {
+        setTransform() {}, fillRect() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
+        closePath() { guards++; }, arc() { circles++; },
+        fill() { assert.fail('cloak should not have a fill'); },
+        stroke() { strokes.push(this.globalAlpha); },
+    };
+    renderer.render(ctx, state, 1920, 1080, 1, 200, DT / 1000);
+    assert.deepEqual(strokes, [Math.fround(tank.opacity)]);
+    assert.equal(guards, 2);
+    assert.equal(circles, 1);
+});
+
 test('entity outline/fill colors match the timed WASM draw trace', () => {
     const fixture = readFixture('wasm-flash');
     const { shape, capture } = circleScene(fixture);

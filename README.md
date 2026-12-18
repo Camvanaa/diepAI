@@ -21,6 +21,18 @@ node client/test/serve-teams.mjs 18196
 
 In a second terminal, run `node client/dev-proxy.mjs 18186 18196`, then open <http://127.0.0.1:18186/>. Both servers bind to loopback. The optional WASM view also needs access to the original WASM host.
 
+### Landmine cloak
+
+Upgrade from Smasher to Landmine and hold **right click** (or **Shift** in Native). You can move while fading. The cloak grants **1.2× movement speed** immediately and takes 2 seconds to become fully invisible. It lasts up to **20 seconds including the fade**. Standing still no longer activates it.
+
+Releasing the button, reaching the time limit or taking more than 10% of your starting maximum HP in cumulative damage ends the cloak and starts a **30-second cooldown**. Healing does not reset the damage counter. Holding the button through cooldown starts another cloak when ready.
+
+Once fully cloaked, only enemies within 600 world units can detect you. Native draws a faint outline that gets clearer up close, without an enemy nameplate or health bar. The driver sees a faint outline for steering. Legacy clients receive the same distance-based opacity but draw a translucent tank.
+
+Rebuild both the patched server and Native client for this feature. For a model-free check, run `node bot/build.mjs` and `node --test bot/out/landminetest.js client/test/render-entity.test.mjs`.
+
+### Room chat and AI rooms
+
 To try room chat, open two Native tabs in the same room and spawn in both. Press **Enter** or tap **Chat** to write, **Enter** or **Send** to send, and **Esc** or **×** to close. Typing pauses your tank controls, not the match. Each message is limited to 160 UTF-16 units; the last 50 messages are kept in the current connection only. The chat entry is hidden in the lobby, on death, and on servers without chat support.
 
 For AI rooms, build with `node bot/build.mjs` and provide a compatible `.dpol` policy. Then run from the `diepcustom/` directory with `HOST=127.0.0.1 PORT=18196 BOT_POLICY=/absolute/path/to/policy.dpol node ../bot/out/server.js`. Production models, training runs and recorded player matches are not included.
