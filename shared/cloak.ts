@@ -10,6 +10,8 @@ const FADE_SECONDS = 2;
 const COOLDOWN_SECONDS = 30;
 const STALKER_SHOTS = 3;
 const STALKER_DAMAGE = 1.5;
+const STALKER_SLOW_PERCENT = 25;
+const STALKER_SLOW_SECONDS = 8;
 
 /** The same visibility test for a camera, a bot observation and automatic targeting. */
 export function opacityFor(target: ObjectEntity, viewer: Entity | null): number {
@@ -32,6 +34,7 @@ export function hiddenFromAutoAim(target: ObjectEntity, viewer: ObjectEntity): b
 export class ActiveCloak {
     private started = -1;
     private readyAt = 0;
+    private slowedUntil = 0;
     private damage = 0;
     private damageLimit = 0;
     private shots = 0;
@@ -44,7 +47,12 @@ export class ActiveCloak {
         return name === "Landmine" || name === "Stalker";
     }
     get active(): boolean { return this.started >= 0; }
-    get speed(): number { return this.active && this.tank.definition.name === "Landmine" ? 1.2 : 1; }
+    get speed(): number {
+        const name = this.tank.definition.name;
+        if (this.active && name === "Landmine") return 1.2;
+        if (name === "Stalker" && this.tank.game.tick < this.slowedUntil) return 1 - STALKER_SLOW_PERCENT / 100;
+        return 1;
+    }
 
     damageTaken(amount: number): void {
         if (this.tank.definition.name !== "Landmine" || amount <= 0) return;
@@ -59,16 +67,20 @@ export class ActiveCloak {
         return STALKER_DAMAGE;
     }
 
-    end(notify = true): void {
+    /** Class changes, destruction and disconnects cancel the cloak without a gameplay reveal. */
+    end(revealed = true): void {
         if (!this.active) return;
         const tank = this.tank;
         this.started = -1;
         this.readyAt = tank.game.tick + COOLDOWN_SECONDS * this.tps;
         tank.styleData.flags &= ~LANDMINE_OUTLINE;
         tank.styleData.opacity = 1;
-        if (tank.definition.name === "Landmine") tank.calculateStatData();
-        if (notify && !tank.inputs.deleted && tank.healthData.values.health > 0) {
-            tank.cameraEntity.getClient()?.notify(`Cloak ended. Ready in ${COOLDOWN_SECONDS}s.`, 0x000000, 2000, "cloak");
+        const slow = revealed && tank.definition.name === "Stalker";
+        if (slow) this.slowedUntil = tank.game.tick + STALKER_SLOW_SECONDS * this.tps;
+        if (slow || tank.definition.name === "Landmine") tank.calculateStatData();
+        if (revealed && !tank.inputs.deleted && tank.healthData.values.health > 0) {
+            const penalty = slow ? ` -${STALKER_SLOW_PERCENT}% speed for ${STALKER_SLOW_SECONDS}s.` : "";
+            tank.cameraEntity.getClient()?.notify(`Cloak ended.${penalty} Ready in ${COOLDOWN_SECONDS}s.`, 0x000000, 2000, "cloak");
         }
     }
 
@@ -76,6 +88,10 @@ export class ActiveCloak {
         const tank = this.tank;
         const tick = tank.game.tick;
         const landmine = tank.definition.name === "Landmine";
+        if (this.slowedUntil && tick >= this.slowedUntil) {
+            this.slowedUntil = 0;
+            if (!landmine) tank.calculateStatData();
+        }
         const duration = (landmine ? 20 : 30) * this.tps;
         const pressed = held && !this.held;
         this.held = held;

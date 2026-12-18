@@ -231,17 +231,24 @@ test("Stalker can take damage while moving unseen, even at close range, for up t
 });
 
 test("Stalker boosts exactly three emitted bullets, including the reveal shot, across reloads", () => {
-    const { body, tick, bullets, hit } = stalkerFixture();
+    const { body, camera, tick, bullets, hit } = stalkerFixture();
+    const base = camera.cameraData.values.movementSpeed;
     const fire = right | InputFlags.leftclick;
     // A held trigger produces one shot every 30 ticks with this build.
     for (let i = 1; i <= 60; ++i) tick(i, fire);
     assert.equal(bullets().length, 2);
     assert.equal(body.styleData.values.opacity, 0);
+    assert.equal(camera.cameraData.values.movementSpeed, base);
     assert.equal(tick(61, fire), 1);
     assert.equal(bullets().length, 3);
+    assert.ok(Math.abs(camera.cameraData.values.movementSpeed - base * 0.75) < 1e-9);
     for (let i = 62; i <= 91; ++i) assert.equal(tick(i, fire), 1);
     // All four land after the cloak ends. Only the first three deal 1.5x damage.
     assert.deepEqual(bullets().map(hit), [33, 33, 33, 22]);
+    tick(61 + 8 * tps - 1);
+    assert.ok(Math.abs(camera.cameraData.values.movementSpeed - base * 0.75) < 1e-9);
+    tick(61 + 8 * tps);
+    assert.equal(camera.cameraData.values.movementSpeed, base);
     assert.equal(tick(61 + 30 * tps - 1), 1);
     tick(61 + 30 * tps);
     for (let i = 1; i <= 90; ++i) tick(61 + 30 * tps + i, fire);
@@ -250,14 +257,55 @@ test("Stalker boosts exactly three emitted bullets, including the reveal shot, a
     assert.equal(body.styleData.values.opacity, 1);
 });
 
-test("release and timeout both take effect before the barrel fires on that tick", () => {
+test("release and timeout both slow Stalker for 8s and remove the bonus before the barrel fires", () => {
     for (const [elapsed, flags] of [[2 * tps, 0], [30 * tps, right]]) {
-        const { tick, bullets, hit } = stalkerFixture();
+        const { camera, tick, bullets, hit } = stalkerFixture();
+        const base = camera.cameraData.values.movementSpeed;
         tick(1);
         assert.equal(tick(1 + elapsed, flags | InputFlags.leftclick), 1);
         assert.deepEqual(bullets().map(hit), [22]);
+        assert.ok(Math.abs(camera.cameraData.values.movementSpeed - base * 0.75) < 1e-9);
         assert.equal(tick(2 + elapsed, right), 1);
+        tick(elapsed + 8 * tps, flags);
+        assert.ok(Math.abs(camera.cameraData.values.movementSpeed - base * 0.75) < 1e-9);
+        tick(1 + elapsed + 8 * tps, flags);
+        assert.equal(camera.cameraData.values.movementSpeed, base);
     }
+});
+
+test("Stalker slow scales with movement upgrades without stacking or delaying cooldown", () => {
+    const { camera, tick } = stalkerFixture();
+    const upgraded = camera.cameraData.values.movementSpeed * 1.07 ** 3;
+    tick(1);
+    tick(2, 0); // Releasing during the fade also counts.
+    camera.setStat(Stat.MovementSpeed, 3);
+    for (let i = 1; i < 8 * tps; i++) {
+        tick(2 + i, i % 2 ? right : 0);
+        assert.ok(Math.abs(camera.cameraData.values.movementSpeed - upgraded * 0.75) < 1e-9);
+    }
+    tick(2 + 8 * tps);
+    assert.ok(Math.abs(camera.cameraData.values.movementSpeed - upgraded) < 1e-9);
+    assert.equal(tick(2 + 30 * tps - 1), 1);
+    tick(2 + 30 * tps);
+    assert.equal(tick(2 + 31 * tps), 0.5);
+});
+
+test("Stalker slow never transfers to Landmine or starts on disconnect", () => {
+    const { body, camera, tick } = fixture(landmine);
+    const landmineSpeed = camera.cameraData.values.movementSpeed;
+    body.setTank(stalker);
+    const base = camera.cameraData.values.movementSpeed;
+    tick(1);
+    tick(1 + 2 * tps, 0);
+    body.setTank(landmine);
+    assert.equal(camera.cameraData.values.movementSpeed, landmineSpeed);
+    body.setTank(stalker);
+    assert.ok(Math.abs(camera.cameraData.values.movementSpeed - base * 0.75) < 1e-9);
+    tick(1 + 32 * tps);
+    assert.equal(camera.cameraData.values.movementSpeed, base);
+    body.inputs.deleted = true;
+    tick(2 + 32 * tps);
+    assert.equal(camera.cameraData.values.movementSpeed, base);
 });
 
 test("the enemy camera sees Stalker return on the third shot, even when all three miss", () => {
