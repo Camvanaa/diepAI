@@ -10,6 +10,7 @@ import Crasher from "../../diepcustom/src/Entity/Shape/Crasher";
 import { StyleFlags } from "../../diepcustom/src/Const/Enums";
 import { NAMED_SLOTS, tankSlot, TANK_SLOTS } from "./roster";
 import { FRAMESKIP, N_MOVE, N_BTN } from "./action";
+import { opacityFor } from "../../shared/cloak";
 
 export const S_DIM = 96;
 export const T_MAX = 64;
@@ -361,7 +362,7 @@ export function encode(game: GameServer, self: TankBody, st: SelfState, out: Flo
         const e = inner[id];
         if (!e || e.hash === 0 || !(e instanceof ObjectEntity)) continue;
         if (e === self || e.isChild || e.deletionAnimation || !e.isPhysical) continue;
-        if (e.styleData.values.opacity === 0) continue;
+        if (opacityFor(e, self) === 0) continue;
         const ph = e.physicsData.values;
         const halfW = ph.sides === 2 ? ph.size / 2 : ph.size;
         const halfH = ph.sides === 2 ? ph.width / 2 : ph.size;
@@ -415,7 +416,7 @@ export function encode(game: GameServer, self: TankBody, st: SelfState, out: Flo
             out[o + 16] = mh > 0 ? hd.values.health / mh : 0;
             out[o + 17] = Math.log1p(Math.max(0, mh)) / 7;
         }
-        out[o + 18] = e.styleData.values.opacity;
+        out[o + 18] = opacityFor(e, self);
         const ang = e.positionData.values.angle;
         out[o + 19] = Math.cos(ang);
         out[o + 20] = Math.sin(ang);

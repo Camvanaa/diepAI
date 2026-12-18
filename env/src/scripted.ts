@@ -7,6 +7,7 @@ import { InputFlags } from "../../diepcustom/src/Const/Enums";
 import { moveX, moveY, pointerFrame, quantizeMove, repelMouse } from "./action";
 import { viewExtents } from "./obs";
 import type { Ctrl, Tactic } from "./roster";
+import { opacityFor } from "../../shared/cloak";
 
 export interface Controller {
     /** Called before every game tick; must set movement each tick (the engine clears it). */
@@ -48,7 +49,7 @@ function gauss() {
 
 /** On this tank's screen, which is centred on its camera (a zooming Predator looks 1500 ahead). */
 function canSee(self: TankBody, other: TankBody | null): other is TankBody {
-    if (!other || other.hash === 0 || other.deletionAnimation || other.styleData.values.opacity === 0) return false;
+    if (!other || other.hash === 0 || other.deletionAnimation || opacityFor(other, self) === 0) return false;
     const cam = self.cameraEntity.cameraData.values;
     const [vw, vh] = viewExtents(cam.FOV);
     const dx = Math.abs(other.positionData.values.x - cam.cameraX);

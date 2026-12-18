@@ -56,6 +56,45 @@ function entityScene(fixture) {
     return { renderer, shape, state };
 }
 
+test('nearby cloaked Landmine draws only one faint stroke for both guards and the body', () => {
+    const { shape, renderer, state } = entityScene(readFixture('wasm-flash'));
+    const tank = shape(100, 3, 4, 0, 0, 1, 0, 1 | (1 << 8), { opacity: 0.175 });
+    for (const id of [4, 5]) shape(100, id, 2, 0, 0, 0, 3, 1, { sides: 6, angle: id });
+    const strokes = [];
+    let guards = 0, circles = 0;
+    const ctx = {
+        setTransform() {}, fillRect() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
+        closePath() { guards++; }, arc() { circles++; },
+        fill() { assert.fail('cloak should not have a fill'); },
+        stroke() { strokes.push(this.globalAlpha); },
+    };
+    renderer.render(ctx, state, 1920, 1080, 1, 200, DT / 1000);
+    assert.deepEqual(strokes, [Math.fround(tank.opacity)]);
+    assert.equal(guards, 2);
+    assert.equal(circles, 1);
+});
+
+test('the slow dims only the local body, preserving damage flashes and the shared team color', () => {
+    const { shape, state, capture } = circleScene(readFixture('wasm-flash'));
+    const tank = shape(100, 3, 2, 0, 0, 1, 0, 1);
+    shape(100, 4, 2, 60, 0, 0, 3, 1); // Child with the same color.
+    shape(100, 5, 2, 200, 0, 2, 0, 1); // Another tank on the same team.
+    const camera = state.acquireEntity(entityKey(2), 1 << 9, 1, 100);
+    camera.playerKey = tank.key;
+    camera.cameraFlags = 0;
+    const normal = ['0085a8', '00b2e1'];
+    const dimmed = ['00718f', '0097bf'];
+    // Sample fully opaque entities after the 40ms spawn fade.
+    assert.deepEqual(capture(150), [...normal, ...normal, ...normal]);
+    camera.cameraFlags = 1 << 3;
+    assert.deepEqual(capture(170), [...normal, ...dimmed, ...normal]);
+    tank.lastDamageMs = 190;
+    assert.deepEqual(capture(190), ['ffffff', 'ffffff', 'ffffff', 'ffffff', ...normal]);
+    assert.deepEqual(capture(330), [...normal, ...dimmed, ...normal]);
+    camera.cameraFlags = 0;
+    assert.deepEqual(capture(350), [...normal, ...normal, ...normal]);
+});
+
 test('entity outline/fill colors match the timed WASM draw trace', () => {
     const fixture = readFixture('wasm-flash');
     const { shape, capture } = circleScene(fixture);

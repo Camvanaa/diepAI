@@ -99,6 +99,7 @@ export class WorldRenderer {
     public uiScale = 1.0;
     private camInitialized = false;
     private cameraPlayerKey = 0;
+    private slowedPlayerKey = 0;
     private leaderInitialized = false;
     private smoothLeaderX = 0;
     private smoothLeaderY = 0;
@@ -156,6 +157,7 @@ export class WorldRenderer {
     public resetCamera(): void {
         this.camInitialized = false;
         this.cameraPlayerKey = 0;
+        this.slowedPlayerKey = 0;
         this.camX = this.camY = 0;
         this.arenaEdges.left = this.arenaEdges.top = this.arenaEdges.right = this.arenaEdges.bottom = 0;
         this.gridBlend = 0;
@@ -303,7 +305,7 @@ export class WorldRenderer {
         for (const e of state.entities.values()) {
             const isObj = (e.mask & ComponentBit.Physics) !== 0 && (e.mask & ComponentBit.Position) !== 0;
             if (!isObj) continue;
-            this.overlays.include(e);
+            if (!(e.styleFlags & StyleFlags.landmineOutline) || e.key === state.camera?.playerKey) this.overlays.include(e);
 
             if ((e.physFlags & PhysicsFlags.showsOnMap) !== 0) {
                 minimapEntities.push(e);
@@ -328,6 +330,7 @@ export class WorldRenderer {
         const cam = state.camera;
         const player = state.getPlayer();
         const selfPlayerKey = cam ? cam.playerKey : 0;
+        this.slowedPlayerKey = cam && (cam.cameraFlags & CameraFlags.stalkerSlowed) ? selfPlayerKey : 0;
 
         const usePredPos =
             inputCtx !== undefined &&
@@ -625,6 +628,7 @@ export class WorldRenderer {
 
     /** Resolves the root's effects once; descendants use the same flash until the next frame. */
     private drawRootEntity(target: EntityDrawTarget, e: ClientEntity, now: number): number {
+        if (e.styleFlags & StyleFlags.landmineOutline) return this.drawLandmineOutline(target, e);
         // Exact WASM Func 433: damage flash is evaluated on the root entity and inherited by all children!
         let rootDmgFlash = 0;
         if (e.lastDamageMs > 0) {
@@ -638,6 +642,34 @@ export class WorldRenderer {
             (Math.trunc((now - e.flashStartMs) / 100.0) & 1) !== 0;
 
         return this.drawEntityTree(target, e, 0, rootDmgFlash, rootInvincFlash);
+    }
+
+    /** Stroke the two rotating guards in one pass so overlapping edges stay faint. */
+    private drawLandmineOutline(target: EntityDrawTarget, e: ClientEntity): number {
+        if (!e.renderOpacity) return 0;
+        const { ctx, scale, originX, originY } = target;
+        ctx.save();
+        ctx.setTransform(scale, 0, 0, scale, e.worldX * scale + originX, e.worldY * scale + originY);
+        ctx.globalAlpha = e.renderOpacity;
+        ctx.lineWidth = Math.max(2, e.renderBorderWidth * 0.4);
+        ctx.strokeStyle = this.palette.get(e.color).stroke;
+        ctx.beginPath();
+        for (const guard of e.childrenBelow) {
+            if (guard.sides !== 6) continue;
+            const r = guard.renderSize * Math.SQRT2;
+            for (let i = 0; i < 6; i++) {
+                const angle = guard.worldAngle + i * PI2 / 6;
+                const x = Math.cos(angle) * r, y = Math.sin(angle) * r;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+        }
+        ctx.moveTo(e.renderSize, 0);
+        ctx.arc(0, 0, e.renderSize, 0, PI2);
+        ctx.stroke();
+        ctx.restore();
+        return 1;
     }
 
     private drawEntityTree(
@@ -690,7 +722,7 @@ export class WorldRenderer {
         }
 
         if ((e.styleFlags & StyleFlags.isVisible) !== 0 && e.sides > 0) {
-            const entry = this.palette.get(e.color);
+            const entry = this.palette.get(e.color, e.key === this.slowedPlayerKey);
             const softStroke = this.config.strokeSoftColor;
             let fill = entry.fill;
             let stroke = softStroke ? entry.stroke : this.palette.solidStrokeColor;

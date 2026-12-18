@@ -21,6 +21,20 @@ node client/test/serve-teams.mjs 18196
 
 In a second terminal, run `node client/dev-proxy.mjs 18186 18196`, then open <http://127.0.0.1:18186/>. Both servers bind to loopback. The optional WASM view also needs access to the original WASM host.
 
+### Landmine and Stalker cloaks
+
+Hold **right click** (or **Shift** in Native) to cloak. Both tanks can move during the 2-second fade, which counts toward the duration. Releasing the button, reaching the time limit or breaking the cloak starts a **30-second cooldown**. Holding through cooldown starts another cloak when ready. Standing still no longer activates it.
+
+**Landmine** (from Smasher) gains **1.2× movement speed** immediately and can cloak for **20 seconds**. Taking more than 10% of its starting maximum HP in cumulative damage ends the cloak. Healing does not reset the damage counter. Once fully cloaked, enemies within 600 world units see a faint outline that gets clearer up close. Native hides enemy nameplates and health bars on that outline. Legacy clients draw a translucent tank at the same opacity.
+
+**Stalker** (from Assassin) can cloak for **30 seconds** at normal speed. Taking damage still costs HP but never breaks the cloak. Fully cloaked Stalkers stay hidden even up close. The first **three bullets** fired during each cloak, including during the fade, deal **1.5× normal damage**. The third shot reveals the Stalker immediately. The damage bonus stays with each bullet in flight. Misses count, and holding fire during reload uses no extra shots.
+
+When the Stalker releases the button, fires its third shot or reaches the time limit, its **movement speed drops by 25% for 8 seconds**. The slow runs during the first 8 seconds of the 30-second cooldown. Movement upgrades still apply during the slow. In the Native client, only the driver sees the tank body darken slightly until normal speed returns.
+
+Rebuild both the patched server and Native client for these features. For a model-free check, run `node bot/build.mjs` and `node --test bot/out/cloaktest.js client/test/render-entity.test.mjs`.
+
+### Room chat and AI rooms
+
 To try room chat, open two Native tabs in the same room and spawn in both. Press **Enter** or tap **Chat** to write, **Enter** or **Send** to send, and **Esc** or **×** to close. Typing pauses your tank controls, not the match. Each message is limited to 160 UTF-16 units; the last 50 messages are kept in the current connection only. The chat entry is hidden in the lobby, on death, and on servers without chat support.
 
 For AI rooms, build with `node bot/build.mjs` and provide a compatible `.dpol` policy. Then run from the `diepcustom/` directory with `HOST=127.0.0.1 PORT=18196 BOT_POLICY=/absolute/path/to/policy.dpol node ../bot/out/server.js`. Production models, training runs and recorded player matches are not included.

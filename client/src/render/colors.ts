@@ -10,6 +10,7 @@ function rgbToCss(r: number, g: number, b: number): string {
 }
 
 const f32 = Math.fround;
+const SLOW_BRIGHTNESS = 0.85;
 
 function mixChannel(value: number, keep: number, add: number): number {
     return Math.trunc(f32(f32(value * keep) + add));
@@ -31,6 +32,7 @@ export interface ColorEntry {
     stroke: string;
     /** Exact WASM Func 200 spawn-invincibility fill: trunc(c * 0.7 + 76.5). */
     invincFill: string;
+    dimmed?: ColorEntry;
 }
 
 /**
@@ -104,13 +106,19 @@ export class ColorPalette {
         }
     }
 
-    public get(id: number): ColorEntry {
+    public get(id: number, dimmed = false): ColorEntry {
         let entry = this.entries.get(id);
         if (!entry) {
             entry = this.buildEntry(0x888888);
             this.entries.set(id, entry);
         }
-        return entry;
+        if (!dimmed) return entry;
+        // Keep the normal team color intact. Palette changes replace the cached pair.
+        return entry.dimmed ??= this.buildEntry(
+            (Math.round(entry.r * SLOW_BRIGHTNESS) << 16) |
+            (Math.round(entry.g * SLOW_BRIGHTNESS) << 8) |
+            Math.round(entry.b * SLOW_BRIGHTNESS)
+        );
     }
 
     public hexString(hex: number): string {
