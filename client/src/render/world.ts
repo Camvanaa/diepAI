@@ -99,6 +99,7 @@ export class WorldRenderer {
     public uiScale = 1.0;
     private camInitialized = false;
     private cameraPlayerKey = 0;
+    private slowedPlayerKey = 0;
     private leaderInitialized = false;
     private smoothLeaderX = 0;
     private smoothLeaderY = 0;
@@ -156,6 +157,7 @@ export class WorldRenderer {
     public resetCamera(): void {
         this.camInitialized = false;
         this.cameraPlayerKey = 0;
+        this.slowedPlayerKey = 0;
         this.camX = this.camY = 0;
         this.arenaEdges.left = this.arenaEdges.top = this.arenaEdges.right = this.arenaEdges.bottom = 0;
         this.gridBlend = 0;
@@ -328,6 +330,7 @@ export class WorldRenderer {
         const cam = state.camera;
         const player = state.getPlayer();
         const selfPlayerKey = cam ? cam.playerKey : 0;
+        this.slowedPlayerKey = cam && (cam.cameraFlags & CameraFlags.stalkerSlowed) ? selfPlayerKey : 0;
 
         const usePredPos =
             inputCtx !== undefined &&
@@ -719,7 +722,7 @@ export class WorldRenderer {
         }
 
         if ((e.styleFlags & StyleFlags.isVisible) !== 0 && e.sides > 0) {
-            const entry = this.palette.get(e.color);
+            const entry = this.palette.get(e.color, e.key === this.slowedPlayerKey);
             const softStroke = this.config.strokeSoftColor;
             let fill = entry.fill;
             let stroke = softStroke ? entry.stroke : this.palette.solidStrokeColor;

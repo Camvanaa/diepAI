@@ -5,6 +5,8 @@ import type { Entity } from "../diepcustom/src/Native/Entity";
 // An additional bit in the existing style varint. Older clients still get
 // the distance-dependent opacity, even if they don't draw the outline.
 export const LANDMINE_OUTLINE = 1 << 8;
+// Camera flag sent only to the driver while the post-cloak slow applies.
+export const STALKER_SLOWED = 1 << 3;
 const DETECTION_RADIUS = 600;
 const FADE_SECONDS = 2;
 const COOLDOWN_SECONDS = 30;
@@ -47,10 +49,12 @@ export class ActiveCloak {
         return name === "Landmine" || name === "Stalker";
     }
     get active(): boolean { return this.started >= 0; }
+    get slowed(): boolean {
+        return this.tank.definition.name === "Stalker" && this.tank.game.tick < this.slowedUntil;
+    }
     get speed(): number {
-        const name = this.tank.definition.name;
-        if (this.active && name === "Landmine") return 1.2;
-        if (name === "Stalker" && this.tank.game.tick < this.slowedUntil) return 1 - STALKER_SLOW_PERCENT / 100;
+        if (this.active && this.tank.definition.name === "Landmine") return 1.2;
+        if (this.slowed) return 1 - STALKER_SLOW_PERCENT / 100;
         return 1;
     }
 

@@ -92,6 +92,7 @@ export const enum CameraFlags {
     usesCameraCoords = 1 << 0,
     showingDeathStats = 1 << 1,
     gameWaitingStart = 1 << 2,
+    stalkerSlowed = 1 << 3,
 }
 
 export const enum StyleFlags {

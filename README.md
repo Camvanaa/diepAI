@@ -29,7 +29,7 @@ Hold **right click** (or **Shift** in Native) to cloak. Both tanks can move duri
 
 **Stalker** (from Assassin) can cloak for **30 seconds** at normal speed. Taking damage still costs HP but never breaks the cloak. Fully cloaked Stalkers stay hidden even up close. The first **three bullets** fired during each cloak, including during the fade, deal **1.5× normal damage**. The third shot reveals the Stalker immediately. The damage bonus stays with each bullet in flight. Misses count, and holding fire during reload uses no extra shots.
 
-When the Stalker releases the button, fires its third shot or reaches the time limit, its **movement speed drops by 25% for 8 seconds**. The slow runs during the first 8 seconds of the 30-second cooldown. Movement upgrades still apply during the slow.
+When the Stalker releases the button, fires its third shot or reaches the time limit, its **movement speed drops by 25% for 8 seconds**. The slow runs during the first 8 seconds of the 30-second cooldown. Movement upgrades still apply during the slow. In the Native client, only the driver sees the tank body darken slightly until normal speed returns.
 
 Rebuild both the patched server and Native client for these features. For a model-free check, run `node bot/build.mjs` and `node --test bot/out/cloaktest.js client/test/render-entity.test.mjs`.
 

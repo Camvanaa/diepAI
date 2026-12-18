@@ -13,10 +13,10 @@ import { getTankByName } from "../../diepcustom/src/Const/TankDefinitions";
 import Writer from "../../diepcustom/src/Coder/Writer";
 import { tps } from "../../diepcustom/src/config";
 import { WorldState } from "../../client/src/protocol/state";
-import { StyleFlags } from "../../client/src/protocol/constants";
+import { CameraFlags, StyleFlags } from "../../client/src/protocol/constants";
 import { decodePacket } from "../../client/src/protocol/decoder";
 import { encode, newSelfState, OBS_DIM } from "../../env/src/obs";
-import { LANDMINE_OUTLINE } from "../../shared/cloak";
+import { LANDMINE_OUTLINE, STALKER_SLOWED } from "../../shared/cloak";
 
 const right = InputFlags.rightclick;
 const landmine = getTankByName("Landmine")!.id;
@@ -308,8 +308,34 @@ test("Stalker slow never transfers to Landmine or starts on disconnect", () => {
     assert.equal(camera.cameraData.values.movementSpeed, base);
 });
 
+test("the driver's slow indicator follows the speed penalty through upgrades, class changes and expiry", () => {
+    assert.equal(CameraFlags.stalkerSlowed, STALKER_SLOWED);
+    for (const [elapsed, flags] of [[2 * tps, 0], [30 * tps, right]]) {
+        const { body, camera, frame, player, state } = stalkerFixture();
+        const enemy = player(300);
+        const start = 1 + elapsed;
+        const indicator = () => !!(state.camera!.cameraFlags & CameraFlags.stalkerSlowed);
+        frame(1);
+        assert.equal(indicator(), false);
+        frame(start, flags);
+        assert.equal(indicator(), true);
+        assert.equal(enemy.state.camera!.cameraFlags & CameraFlags.stalkerSlowed, 0);
+        camera.setStat(Stat.MovementSpeed, 2);
+        frame(start + 1, 0);
+        assert.equal(indicator(), true);
+        body.setTank(landmine);
+        frame(start + 2, 0);
+        assert.equal(indicator(), false);
+        body.setTank(stalker);
+        frame(start + 8 * tps - 1, 0);
+        assert.equal(indicator(), true);
+        frame(start + 8 * tps, 0);
+        assert.equal(indicator(), false);
+    }
+});
+
 test("the enemy camera sees Stalker return on the third shot, even when all three miss", () => {
-    const { body, player, frame, tick, bullets } = stalkerFixture();
+    const { body, player, frame, tick, bullets, state } = stalkerFixture();
     const enemy = player(400);
     const key = body.hash * 0x10000 + body.id;
     const fire = right | InputFlags.leftclick;
@@ -320,6 +346,8 @@ test("the enemy camera sees Stalker return on the third shot, even when all thre
         frame(now, fire);
         assert.equal(bullets().length, shot);
         assert.equal(enemy.state.entities.has(key), shot === 3);
+        assert.equal(!!(state.camera!.cameraFlags & CameraFlags.stalkerSlowed), shot === 3);
+        assert.equal(enemy.state.camera!.cameraFlags & CameraFlags.stalkerSlowed, 0);
         for (let i = 1; i < 30; i++) tick(now + i);
     }
     assert.equal(enemy.state.entities.get(key)?.opacity, 1);

@@ -225,13 +225,13 @@ index 284e2ae..94790a2 100644
              if (this.inputs.flags & InputFlags.leftclick) this.styleData.opacity += this.definition.visibilityRateShooting;
  
 diff --git a/src/Native/Camera.ts b/src/Native/Camera.ts
-index bf209a6..bc2d428 100644
+index bf209a6..2a3098e 100644
 --- a/src/Native/Camera.ts
 +++ b/src/Native/Camera.ts
 @@ -32,4 +32,5 @@ import { removeFast } from "../util";
  import { compileCreation, compileUpdate } from "./UpcreateCompiler";
  import { maxPlayerLevel } from "../config";
-+import { LANDMINE_OUTLINE, opacityFor } from "../../../shared/cloak";
++import { LANDMINE_OUTLINE, STALKER_SLOWED, opacityFor } from "../../../shared/cloak";
  
  /**
 @@ -298,5 +299,5 @@ export default class ClientCamera extends CameraEntity {
@@ -249,6 +249,17 @@ index bf209a6..bc2d428 100644
 +                // The observer can move even when the cloaked tank is stationary.
                  updates.push(entity);
              }
+@@ -413,5 +415,9 @@ export default class ClientCamera extends CameraEntity {
+         super.tick(tick);
+ 
+-        if (!Entity.exists(this.cameraData.values.player)) {
++        const player = this.cameraData.values.player;
++        if (TankBody.isTank(player) && player.cloak.slowed) this.cameraData.flags |= STALKER_SLOWED;
++        else this.cameraData.flags &= ~STALKER_SLOWED;
++
++        if (!Entity.exists(player)) {
+             if (Entity.exists(this.spectatee)) {
+                 const pos = this.spectatee.rootParent.positionData.values;
 diff --git a/src/Native/UpcreateCompiler.ts b/src/Native/UpcreateCompiler.ts
 index 99b6c5e..a3c5d6d 100644
 --- a/src/Native/UpcreateCompiler.ts
