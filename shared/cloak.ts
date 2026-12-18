@@ -1,0 +1,109 @@
+import type TankBody from "../diepcustom/src/Entity/Tank/TankBody";
+import type ObjectEntity from "../diepcustom/src/Entity/Object";
+import type { Entity } from "../diepcustom/src/Native/Entity";
+
+// An additional bit in the existing style varint. Older clients still get
+// the distance-dependent opacity, even if they don't draw the outline.
+export const LANDMINE_OUTLINE = 1 << 8;
+const DETECTION_RADIUS = 600;
+const FADE_SECONDS = 2;
+const COOLDOWN_SECONDS = 30;
+const STALKER_SHOTS = 3;
+const STALKER_DAMAGE = 1.5;
+
+/** The same visibility test for a camera, a bot observation and automatic targeting. */
+export function opacityFor(target: ObjectEntity, viewer: Entity | null): number {
+    const style = target.styleData.values;
+    if (target === viewer && style.opacity === 0 && (target as TankBody).cloak?.active) return 0.25;
+    if (!(style.flags & LANDMINE_OUTLINE)) return style.opacity;
+    if (!viewer?.positionData || !viewer.hash || !("isPhysical" in viewer && viewer.isPhysical) ||
+        (viewer.healthData && viewer.healthData.values.health <= 0) ||
+        viewer.relationsData?.values.team === target.relationsData.values.team) return 0;
+    const a = target.positionData.values, b = viewer.positionData.values;
+    return 0.35 * Math.max(0, 1 - Math.hypot(a.x - b.x, a.y - b.y) / DETECTION_RADIUS);
+}
+
+/** Keep the original auto-targeting rules for everything except fully cloaked tanks. */
+export function hiddenFromAutoAim(target: ObjectEntity, viewer: ObjectEntity): boolean {
+    return target.styleData.values.opacity === 0 && !!(target as TankBody).cloak?.active && opacityFor(target, viewer) === 0;
+}
+
+/** One cooldown per body, including when changing classes in Sandbox. */
+export class ActiveCloak {
+    private started = -1;
+    private readyAt = 0;
+    private damage = 0;
+    private damageLimit = 0;
+    private shots = 0;
+    private held = false;
+
+    constructor(private readonly tank: TankBody, private readonly tps: number) {}
+
+    get enabled(): boolean {
+        const name = this.tank.definition.name;
+        return name === "Landmine" || name === "Stalker";
+    }
+    get active(): boolean { return this.started >= 0; }
+    get speed(): number { return this.active && this.tank.definition.name === "Landmine" ? 1.2 : 1; }
+
+    damageTaken(amount: number): void {
+        if (this.tank.definition.name !== "Landmine" || amount <= 0) return;
+        this.damage += amount;
+        if (this.damage > this.damageLimit) this.end();
+    }
+
+    /** Called once per bullet emitted, never on input or during reload. */
+    fireBullet(): number {
+        if (!this.active || this.tank.definition.name !== "Stalker") return 1;
+        if (++this.shots === STALKER_SHOTS) this.end();
+        return STALKER_DAMAGE;
+    }
+
+    end(notify = true): void {
+        if (!this.active) return;
+        const tank = this.tank;
+        this.started = -1;
+        this.readyAt = tank.game.tick + COOLDOWN_SECONDS * this.tps;
+        tank.styleData.flags &= ~LANDMINE_OUTLINE;
+        tank.styleData.opacity = 1;
+        if (tank.definition.name === "Landmine") tank.calculateStatData();
+        if (notify && !tank.inputs.deleted && tank.healthData.values.health > 0) {
+            tank.cameraEntity.getClient()?.notify(`Cloak ended. Ready in ${COOLDOWN_SECONDS}s.`, 0x000000, 2000, "cloak");
+        }
+    }
+
+    update(held: boolean): void {
+        const tank = this.tank;
+        const tick = tank.game.tick;
+        const landmine = tank.definition.name === "Landmine";
+        const duration = (landmine ? 20 : 30) * this.tps;
+        const pressed = held && !this.held;
+        this.held = held;
+        if (this.active && (!held || tick - this.started >= duration)) {
+            this.end();
+            return;
+        }
+        if (!this.active) {
+            if (tick < this.readyAt) {
+                if (pressed) {
+                    const seconds = Math.ceil((this.readyAt - tick) / this.tps);
+                    tank.cameraEntity.getClient()?.notify(`Cloak ready in ${seconds}s.`, 0x000000, 1200, "cloak");
+                }
+                return;
+            }
+            if (this.readyAt) {
+                this.readyAt = 0;
+                if (!held) tank.cameraEntity.getClient()?.notify("Cloak ready.", 0x000000, 1500, "cloak");
+            }
+            if (!held) return;
+            this.started = tick;
+            this.shots = 0;
+            this.damage = 0;
+            this.damageLimit = tank.healthData.values.maxHealth / 10;
+            if (landmine) tank.calculateStatData();
+        }
+        const elapsed = tick - this.started;
+        tank.styleData.opacity = Math.max(0, 1 - elapsed / (FADE_SECONDS * this.tps));
+        if (landmine && tank.styleData.values.opacity === 0) tank.styleData.flags |= LANDMINE_OUTLINE;
+    }
+}

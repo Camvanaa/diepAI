@@ -7,7 +7,7 @@ import { InputFlags } from "../../diepcustom/src/Const/Enums";
 import { moveX, moveY, pointerFrame, quantizeMove, repelMouse } from "./action";
 import { viewExtents } from "./obs";
 import type { Ctrl, Tactic } from "./roster";
-import { opacityFor } from "../../shared/landmine";
+import { opacityFor } from "../../shared/cloak";
 
 export interface Controller {
     /** Called before every game tick; must set movement each tick (the engine clears it). */

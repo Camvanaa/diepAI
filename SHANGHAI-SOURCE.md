@@ -3,7 +3,7 @@
 For the historical Shanghai v5 backend, reproduce the pinned engine and live tank changes below rather than replacing it with the development server. For the newer R4grus1 backend, use the overlay below to retain the deployed AI and tank settings.
 
 1. In a **separate checkout**, complete the upstream engine checkout, patch and `npm ci` steps in [Run locally](README.md#run-locally). Use Node.js 22. The lockfile pins esbuild 0.25.12.
-2. The historical v5 server predates Landmine's active cloak. Remove the cloak hooks from the patched engine in this separate checkout, then apply the [Shanghai source overlay](patches/shanghai-v5.diff) from the repository root. The overlay restores the original visibility checks and live v5 belief inference wiring. Do not apply it in a training checkout.
+2. The historical v5 server predates the active cloaks for Landmine and Stalker. Remove the cloak hooks from the patched engine in this separate checkout, then apply the [Shanghai source overlay](patches/shanghai-v5.diff) from the repository root. The overlay restores the original visibility checks and live v5 belief inference wiring. Do not apply it in a training checkout.
 3. Build and verify the server:
 
    ```sh

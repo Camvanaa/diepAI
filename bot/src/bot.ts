@@ -20,7 +20,7 @@ import { modelName, Policy } from "./policy";
 import type { Recorder } from "./recorder";
 import type { DuelRoom } from "./rooms";
 import { retire, Spectators } from "./spectator";
-import { opacityFor } from "../../shared/landmine";
+import { opacityFor } from "../../shared/cloak";
 
 export const MAX_BOTS = 4;
 export const MAX_SCRIPTED = 4;

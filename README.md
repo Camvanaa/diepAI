@@ -21,15 +21,15 @@ node client/test/serve-teams.mjs 18196
 
 In a second terminal, run `node client/dev-proxy.mjs 18186 18196`, then open <http://127.0.0.1:18186/>. Both servers bind to loopback. The optional WASM view also needs access to the original WASM host.
 
-### Landmine cloak
+### Landmine and Stalker cloaks
 
-Upgrade from Smasher to Landmine and hold **right click** (or **Shift** in Native). You can move while fading. The cloak grants **1.2× movement speed** immediately and takes 2 seconds to become fully invisible. It lasts up to **20 seconds including the fade**. Standing still no longer activates it.
+Hold **right click** (or **Shift** in Native) to cloak. Both tanks can move during the 2-second fade, which counts toward the duration. Releasing the button, reaching the time limit or breaking the cloak starts a **30-second cooldown**. Holding through cooldown starts another cloak when ready. Standing still no longer activates it.
 
-Releasing the button, reaching the time limit or taking more than 10% of your starting maximum HP in cumulative damage ends the cloak and starts a **30-second cooldown**. Healing does not reset the damage counter. Holding the button through cooldown starts another cloak when ready.
+**Landmine** (from Smasher) gains **1.2× movement speed** immediately and can cloak for **20 seconds**. Taking more than 10% of its starting maximum HP in cumulative damage ends the cloak. Healing does not reset the damage counter. Once fully cloaked, enemies within 600 world units see a faint outline that gets clearer up close. Native hides enemy nameplates and health bars on that outline. Legacy clients draw a translucent tank at the same opacity.
 
-Once fully cloaked, only enemies within 600 world units can detect you. Native draws a faint outline that gets clearer up close, without an enemy nameplate or health bar. The driver sees a faint outline for steering. Legacy clients receive the same distance-based opacity but draw a translucent tank.
+**Stalker** (from Assassin) can cloak for **30 seconds** at normal speed. Taking damage still costs HP but never breaks the cloak. Fully cloaked Stalkers stay hidden even up close. The first **three bullets** fired during each cloak, including during the fade, deal **1.5× normal damage**. The third shot reveals the Stalker immediately. The damage bonus stays with each bullet in flight. Misses count, and holding fire during reload uses no extra shots.
 
-Rebuild both the patched server and Native client for this feature. For a model-free check, run `node bot/build.mjs` and `node --test bot/out/landminetest.js client/test/render-entity.test.mjs`.
+Rebuild both the patched server and Native client for these features. For a model-free check, run `node bot/build.mjs` and `node --test bot/out/cloaktest.js client/test/render-entity.test.mjs`.
 
 ### Room chat and AI rooms
 

@@ -10,7 +10,7 @@ import Crasher from "../../diepcustom/src/Entity/Shape/Crasher";
 import { StyleFlags } from "../../diepcustom/src/Const/Enums";
 import { NAMED_SLOTS, tankSlot, TANK_SLOTS } from "./roster";
 import { FRAMESKIP, N_MOVE, N_BTN } from "./action";
-import { opacityFor } from "../../shared/landmine";
+import { opacityFor } from "../../shared/cloak";
 
 export const S_DIM = 96;
 export const T_MAX = 64;

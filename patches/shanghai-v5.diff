@@ -1,5 +1,5 @@
 diff --git a/bot/src/bot.ts b/bot/src/bot.ts
-index f63f5f8..6f10d1f 100644
+index be08458..6f10d1f 100644
 --- a/bot/src/bot.ts
 +++ b/bot/src/bot.ts
 @@ -11,8 +11,9 @@ import { Inputs } from "../../diepcustom/src/Entity/AI";
@@ -18,7 +18,7 @@ index f63f5f8..6f10d1f 100644
  import type { Recorder } from "./recorder";
  import type { DuelRoom } from "./rooms";
  import { retire, Spectators } from "./spectator";
--import { opacityFor } from "../../shared/landmine";
+-import { opacityFor } from "../../shared/cloak";
  
  export const MAX_BOTS = 4;
  export const MAX_SCRIPTED = 4;
@@ -346,14 +346,14 @@ index cb7b44d..4efd19e 100644
      }
  
 diff --git a/env/src/obs.ts b/env/src/obs.ts
-index b0cea56..7cff3b0 100644
+index e359004..7cff3b0 100644
 --- a/env/src/obs.ts
 +++ b/env/src/obs.ts
 @@ -10,7 +10,6 @@ import Crasher from "../../diepcustom/src/Entity/Shape/Crasher";
  import { StyleFlags } from "../../diepcustom/src/Const/Enums";
  import { NAMED_SLOTS, tankSlot, TANK_SLOTS } from "./roster";
  import { FRAMESKIP, N_MOVE, N_BTN } from "./action";
--import { opacityFor } from "../../shared/landmine";
+-import { opacityFor } from "../../shared/cloak";
  
  export const S_DIM = 96;
  export const T_MAX = 64;
@@ -376,14 +376,14 @@ index b0cea56..7cff3b0 100644
          out[o + 19] = Math.cos(ang);
          out[o + 20] = Math.sin(ang);
 diff --git a/env/src/scripted.ts b/env/src/scripted.ts
-index 3bd54c9..e50f13e 100644
+index 43591a6..e50f13e 100644
 --- a/env/src/scripted.ts
 +++ b/env/src/scripted.ts
 @@ -7,7 +7,6 @@ import { InputFlags } from "../../diepcustom/src/Const/Enums";
  import { moveX, moveY, pointerFrame, quantizeMove, repelMouse } from "./action";
  import { viewExtents } from "./obs";
  import type { Ctrl, Tactic } from "./roster";
--import { opacityFor } from "../../shared/landmine";
+-import { opacityFor } from "../../shared/cloak";
  
  export interface Controller {
      /** Called before every game tick; must set movement each tick (the engine clears it). */
