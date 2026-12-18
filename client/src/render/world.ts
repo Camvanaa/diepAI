@@ -852,6 +852,45 @@ export class WorldRenderer {
         rect.scale = unit / dpr;
     }
 
+    /** Minimap interior for a separate square canvas; the page supplies the frame and labels. */
+    public drawMinimapView(ctx: CanvasRenderingContext2D, state: WorldState, size: number, dpr: number, background = this.palette.background): void {
+        const arena = state.arena;
+        const backing = Math.max(1, Math.round(size * dpr));
+        if (ctx.canvas.width !== backing) ctx.canvas.width = backing;
+        if (ctx.canvas.height !== backing) ctx.canvas.height = backing;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = background;
+        ctx.fillRect(0, 0, size, size);
+        if (!arena) return;
+        const aw = Math.max(1, arena.rightX - arena.leftX);
+        const ah = Math.max(1, arena.bottomY - arena.topY);
+        const atlas = this.minimapMarkers.getAtlas(arena, this.minimapEntities, backing, this.palette);
+        if (atlas) ctx.drawImage(atlas, 0, 0, size, size);
+        if (this.config.minimapViewport) {
+            const vw = (this.viewW / this.scale / aw) * size;
+            const vh = (this.viewH / this.scale / ah) * size;
+            ctx.globalAlpha = 0.1;
+            ctx.fillStyle = "#000000";
+            ctx.fillRect(((this.camX - arena.leftX) / aw) * size - vw * 0.5, ((this.camY - arena.topY) / ah) * size - vh * 0.5, vw, vh);
+            ctx.globalAlpha = 1;
+        }
+        const player = state.getPlayer();
+        if (!player) return;
+        const unit = size * 0.02;
+        const halfBase = unit * Math.sqrt(3) * 0.5;
+        ctx.translate(((player.worldX - arena.leftX) / aw) * size, ((player.worldY - arena.topY) / ah) * size);
+        ctx.rotate(player.worldAngle);
+        ctx.fillStyle = "#000000";
+        ctx.beginPath();
+        ctx.moveTo(-0.75 * unit, halfBase);
+        ctx.lineTo(-0.75 * unit, -halfBase);
+        ctx.lineTo(1.5 * unit, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+
     /** Draw onto the opaque HUD group; the caller composites once at 70%. */
     public drawMinimap(ctx: CanvasRenderingContext2D, state: WorldState, dpr: number, title = "diepAI"): void {
         const arena = state.arena;

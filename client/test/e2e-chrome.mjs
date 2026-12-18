@@ -83,7 +83,7 @@ try {
         } else if (msg.method === "Network.requestWillBeSent") {
             requests.push(msg.params.request.url);
         } else if (msg.method === "Runtime.exceptionThrown") {
-            jsErrors.push(msg.params.exceptionDetails?.text || "exception");
+            jsErrors.push(msg.params.exceptionDetails?.exception?.description || msg.params.exceptionDetails?.text || "exception");
         } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
             consoleErrors.push(msg.params.args.map((a) => a.value ?? a.description).join(" "));
         }
@@ -143,7 +143,7 @@ try {
 
     // A composition-confirming Enter must not submit the native name field.
     await evalJs(`(() => {
-        const name = document.querySelector('#lobbyOverlay input');
+        const name = document.querySelector('#arena-hud input[aria-label=Nickname]');
         name.focus();
         name.value = 'NativeHero';
         name.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
@@ -172,6 +172,7 @@ try {
     assert.equal(noPointStat.menuOpen, false, `Empty stat menu should close: ${JSON.stringify(noPointStat)}`);
 
     // Measure first-frame local aim before spawning a combat bot that can end this life.
+    assert.equal(jsErrors.length, 0, `No rendering errors after spawn: ${JSON.stringify(jsErrors)}`);
     const aimCheck = await evalJs(`(async () => {
         const { renderer, net, input } = window.__DIEP_NATIVE__;
         const nextFrame = () => new Promise(r => requestAnimationFrame(r));
@@ -422,78 +423,6 @@ try {
     }
     console.log('PASS Nested entity alpha and reused layer pixels at DPR 1 and 2');
 
-    // Compare cropped HUD bands to the prior full-surface pipeline, using the same drawing routines.
-    const hudSurfaces = await evalJs(`(() => {
-        const { renderer, hud, net } = window.__DIEP_NATIVE__;
-        const uiScale = renderer.uiScale;
-        const makeContext = (w, h) => {
-            const c = document.createElement('canvas');
-            c.width = w; c.height = h;
-            return c.getContext('2d', {willReadFrequently:true});
-        };
-        const out = [];
-        try {
-            for (const [w, h, dpr, rows, notes] of [[1280,720,1,1], [1280,720,2,1], [959,541,1.25,4], [380,650,2,10], [270,240,2,10], [1280,720,2,1,7]]) {
-                const st = new net.state.constructor();
-                const arena = st.acquireEntity(65537, 1<<7, 1, 0);
-                Object.assign(arena, { leftX:-1000, rightX:1000, topY:-1000, bottomY:1000 });
-                st.globalPlayerCount = 12;
-                const cam = st.acquireEntity(65538, 1<<9, 1, 0);
-                const player = st.acquireEntity(65539, 1<<8, 1, 0);
-                cam.playerKey = player.key;
-                cam.cameraScore = hud.displayScore;
-                cam.levelbarMax = 100;
-                cam.levelbarProgress = 100 * hud.displayLevelProgress;
-                cam.level = 45;
-                cam.tank = 0;
-                player.name = 'WWWWWW百合 ▷';
-                arena.scoreboardAmount = rows;
-                for (let i = 0; i < rows; i++) {
-                    arena.scoreboardScores[i] = (rows-i) * 100;
-                    arena.scoreboardNames[i] = i + '_' + player.name;
-                    arena.scoreboardSuffixes[i] = 'Tank';
-                    arena.scoreboardColors[i] = 13;
-                    arena.scoreboardTanks[i] = 0;
-                }
-                renderer.uiScale = Math.max(.65, Math.min(1.5, Math.max(w/1920,h/1080)));
-                const bw = Math.trunc(w*dpr), bh = Math.trunc(h*dpr);
-                const now = 1000, scale = Math.fround(Math.max(bw/1920,bh/1080));
-                for (let i = 0; i < (notes ?? 0); i++) st.pushNotification('Notification ' + i, 0x161b37, 2000, '', i * 140);
-                const full = makeContext(bw, bh), expected = makeContext(bw, bh), actual = makeContext(bw, bh);
-                for (const c of [expected, actual]) { c.fillStyle = '#adadad'; c.fillRect(0,0,bw,bh); }
-                full.setTransform(dpr, 0, 0, dpr, 0, 0);
-                renderer.layoutMinimap(st, bw, bh, dpr);
-                renderer.drawMinimap(full, st, dpr);
-                hud.drawScoreboard(full, st, w, dpr);
-                hud.drawLevelAndScoreBar(full, st, w, h, dpr, 0);
-                if (notes) hud.drawNotifications(full, st, now, scale, Math.fround(24*scale));
-                expected.globalAlpha = 0.7;
-                expected.drawImage(full.canvas, 0, 0);
-                const realBlit = actual.drawImage;
-                let pixels = 0, composites = 0;
-                actual.drawImage = function (image, ...args) {
-                    pixels += image.width * image.height; composites++;
-                    return realBlit.call(this, image, ...args);
-                };
-                hud.drawBaseHud(actual, st, w, h, dpr, now, 0, 0);
-                const a = actual.getImageData(0,0,bw,bh).data, b = expected.getImageData(0,0,bw,bh).data;
-                let different = 0, nonBlank = 0;
-                for (let i = 0; i < a.length; i+=4) {
-                    if (a[i] !== b[i] || a[i+1] !== b[i+1] || a[i+2] !== b[i+2] || a[i+3] !== b[i+3]) different++;
-                    if (b[i] !== 173 || b[i+1] !== 173 || b[i+2] !== 173) nonBlank++;
-                }
-                out.push({w,h,dpr,rows,different,nonBlank,composites,pixels,fullPixels:bw*bh});
-            }
-        } finally { renderer.uiScale = uiScale; }
-        return out;
-    })()`);
-    for (const example of hudSurfaces) {
-        assert(example.nonBlank > 100, 'HUD regression must draw non-empty content');
-        assert.equal(example.different, 0, `HUD pixels changed: ${JSON.stringify(example)}`);
-        if (example.h === 240) assert.equal(example.composites, 1, 'Overlap must be composited once');
-        else assert(example.composites === 2 && example.pixels < example.fullPixels, `HUD did not crop: ${JSON.stringify(example)}`);
-    }
-    console.log('PASS HUD full/cropped pixel parity:', JSON.stringify(hudSurfaces));
 
     // 3. Real Chrome Canvas 2D Render Performance Benchmark (1920x1080, real rAF pacing)
     // Inject synthetic dense entity counts (100, 300, 600, 1000) directly into a separate WorldState
@@ -618,6 +547,92 @@ try {
 
         return { results, asmBridgeMsPerFrame };
     })()`);
+
+    // Compare cropped HUD bands to the prior full-surface pipeline, using the same drawing routines.
+    // The reference canvas HUD now runs only in the comparison layer, so check it there.
+    await send("Page.navigate", { url: `http://127.0.0.1:${PROXY_PORT}/mix/` });
+    for (let i = 0; i < 80; i++) {
+        if (await evalJs(`Boolean(document.querySelector('#native-layer')?.contentWindow?.__DIEP_NATIVE__?.hud?.drawBaseHud)`)) break;
+        await sleep(100);
+    }
+    // A fresh frame must not switch from a fallback face to Ubuntu between the two draws.
+    await evalJs(`document.querySelector('#native-layer').contentWindow.document.fonts.load('700 20px Ubuntu').then(f => f.length)`);
+    const hudSurfaces = await evalJs(`(() => {
+        const layer = document.querySelector('#native-layer').contentWindow;
+        const { renderer, hud: comparisonHud, net } = layer.__DIEP_NATIVE__;
+        // Same class in its interactive configuration, as the standalone page used it before.
+        const holder = layer.document.createElement('div');
+        holder.append(layer.document.createElement('canvas'));
+        const hud = new comparisonHud.constructor(holder.firstChild, net, renderer, renderer.palette, renderer.textCache, undefined, true);
+        const uiScale = renderer.uiScale;
+        const makeContext = (w, h) => {
+            const c = layer.document.createElement('canvas'); // fonts are per document
+            c.width = w; c.height = h;
+            return c.getContext('2d', {willReadFrequently:true});
+        };
+        const out = [];
+        try {
+            for (const [w, h, dpr, rows, notes] of [[1280,720,1,1], [1280,720,2,1], [959,541,1.25,4], [380,650,2,10], [270,240,2,10], [1280,720,2,1,7]]) {
+                const st = new net.state.constructor();
+                const arena = st.acquireEntity(65537, 1<<7, 1, 0);
+                Object.assign(arena, { leftX:-1000, rightX:1000, topY:-1000, bottomY:1000 });
+                st.globalPlayerCount = 12;
+                const cam = st.acquireEntity(65538, 1<<9, 1, 0);
+                const player = st.acquireEntity(65539, 1<<8, 1, 0);
+                cam.playerKey = player.key;
+                cam.cameraScore = hud.displayScore;
+                cam.levelbarMax = 100;
+                cam.levelbarProgress = 100 * hud.displayLevelProgress;
+                cam.level = 45;
+                cam.tank = 0;
+                player.name = 'WWWWWW百合 ▷';
+                arena.scoreboardAmount = rows;
+                for (let i = 0; i < rows; i++) {
+                    arena.scoreboardScores[i] = (rows-i) * 100;
+                    arena.scoreboardNames[i] = i + '_' + player.name;
+                    arena.scoreboardSuffixes[i] = 'Tank';
+                    arena.scoreboardColors[i] = 13;
+                    arena.scoreboardTanks[i] = 0;
+                }
+                renderer.uiScale = Math.max(.65, Math.min(1.5, Math.max(w/1920,h/1080)));
+                const bw = Math.trunc(w*dpr), bh = Math.trunc(h*dpr);
+                const now = 1000, scale = Math.fround(Math.max(bw/1920,bh/1080));
+                for (let i = 0; i < (notes ?? 0); i++) st.pushNotification('Notification ' + i, 0x161b37, 2000, '', i * 140);
+                const full = makeContext(bw, bh), expected = makeContext(bw, bh), actual = makeContext(bw, bh);
+                for (const c of [expected, actual]) { c.fillStyle = '#adadad'; c.fillRect(0,0,bw,bh); }
+                full.setTransform(dpr, 0, 0, dpr, 0, 0);
+                renderer.layoutMinimap(st, bw, bh, dpr);
+                renderer.drawMinimap(full, st, dpr);
+                hud.drawScoreboard(full, st, w, dpr);
+                hud.drawLevelAndScoreBar(full, st, w, h, dpr, 0);
+                if (notes) hud.drawNotifications(full, st, now, scale, Math.fround(24*scale));
+                expected.globalAlpha = 0.7;
+                expected.drawImage(full.canvas, 0, 0);
+                const realBlit = actual.drawImage;
+                let pixels = 0, composites = 0;
+                actual.drawImage = function (image, ...args) {
+                    pixels += image.width * image.height; composites++;
+                    return realBlit.call(this, image, ...args);
+                };
+                hud.drawBaseHud(actual, st, w, h, dpr, now, 0, 0);
+                const a = actual.getImageData(0,0,bw,bh).data, b = expected.getImageData(0,0,bw,bh).data;
+                let different = 0, nonBlank = 0;
+                for (let i = 0; i < a.length; i+=4) {
+                    if (a[i] !== b[i] || a[i+1] !== b[i+1] || a[i+2] !== b[i+2] || a[i+3] !== b[i+3]) different++;
+                    if (b[i] !== 173 || b[i+1] !== 173 || b[i+2] !== 173) nonBlank++;
+                }
+                out.push({w,h,dpr,rows,different,nonBlank,composites,pixels,fullPixels:bw*bh});
+            }
+        } finally { renderer.uiScale = uiScale; }
+        return out;
+    })()`);
+    for (const example of hudSurfaces) {
+        assert(example.nonBlank > 100, 'HUD regression must draw non-empty content');
+        assert.equal(example.different, 0, `HUD pixels changed: ${JSON.stringify(example)}`);
+        if (example.h === 240) assert.equal(example.composites, 1, 'Overlap must be composited once');
+        else assert(example.composites === 2 && example.pixels < example.fullPixels, `HUD did not crop: ${JSON.stringify(example)}`);
+    }
+    console.log('PASS HUD full/cropped pixel parity:', JSON.stringify(hudSurfaces));
 
     assert.equal(jsErrors.length, 0, `Uncaught JS errors: ${jsErrors.join("; ")}`);
     assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join("; ")}`);
