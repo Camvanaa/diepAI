@@ -32,7 +32,11 @@ const sourceStyle = fs.readFileSync(path.join(here, "public", "source-link.css")
 const sourceLink = '<a id="source-link" class="source-link" href="https://github.com/Camvanaa/diepAI" target="_blank" rel="noopener" title="diepAI source code (AGPL-3.0)">Source</a>';
 const withSourceLink = (html) => html.replace("<!-- source link -->", sourceLink).replace("</head>", `<style>${sourceStyle}</style></head>`);
 const nativeHtml = withControlsStyle(fs.readFileSync(path.join(here, "public", "index.html"), "utf8"));
-fs.writeFileSync(path.join(outDir, "index.html"), withSourceLink(nativeHtml));
+// The standalone interface style goes into the root page only; the comparison layer keeps the reference HTML.
+const arenaStyle = fs.readFileSync(path.join(here, "public", "arena.css"), "utf8");
+const rootHtml = withSourceLink(nativeHtml).replace("</head>", `<style>${arenaStyle}</style></head>`);
+if (!rootHtml.includes("#arena-hud")) throw new Error("Root page is missing the interface style");
+fs.writeFileSync(path.join(outDir, "index.html"), rootHtml);
 for (const asset of ["fonts.css", "ubuntu-700-latin.woff2", "icon.png"]) {
     const src = path.join(vendorDir, asset);
     if (fs.existsSync(src)) {

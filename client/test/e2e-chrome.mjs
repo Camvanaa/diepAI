@@ -157,6 +157,20 @@ try {
     }
     assert.equal(await evalJs(`window.__DIEP_NATIVE__.net.state.isAlive()`), true, "Player spawned");
 
+    // A numeric stat key with no points must not be queued as a pre-upgrade. Otherwise
+    // the pending queue keeps the empty/disabled stat menu open indefinitely.
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "8", code: "Digit8", windowsVirtualKeyCode: 56, nativeVirtualKeyCode: 56 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "8", code: "Digit8", windowsVirtualKeyCode: 56, nativeVirtualKeyCode: 56 });
+    await sleep(100);
+    const noPointStat = await evalJs(`({
+        available: window.__DIEP_NATIVE__.net.state.camera.statsAvailable,
+        queued: window.__DIEP_NATIVE__.input.statQueue.length,
+        menuOpen: document.querySelector('#arena-hud .ah-stats').classList.contains('is-open'),
+    })`);
+    assert.equal(noPointStat.available, 0, `Fixture should have no stat points: ${JSON.stringify(noPointStat)}`);
+    assert.equal(noPointStat.queued, 0, `Unavailable numeric allocation must not queue: ${JSON.stringify(noPointStat)}`);
+    assert.equal(noPointStat.menuOpen, false, `Empty stat menu should close: ${JSON.stringify(noPointStat)}`);
+
     // Measure first-frame local aim before spawning a combat bot that can end this life.
     const aimCheck = await evalJs(`(async () => {
         const { renderer, net, input } = window.__DIEP_NATIVE__;

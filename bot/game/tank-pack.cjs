@@ -96,6 +96,12 @@ module.exports = function makeLiveTankTable(base) {
     add(73, "Glacier", [barrel({ size: 130, width: 30, reload: 2 }, ice), barrel({ size: 120, delay: 0.15, reload: 2 }, ice),
         ornament(100, { width: 24, color: 19 }),
     ], { fieldFactor: 0.8 });
+    // Local design (not in the snapshot): a plain body whose claimed triangles orbit it,
+    // see tank-mechanics.cjs. Reload sets the triangle limit (1 + points).
+    add(74, "Triassassin", [], {
+        fieldFactor: 0.9, flags: { ...base[0].flags, canClaimTriangles: true },
+        upgradeMessage: "Kill triangles to claim them. Left click widens their orbit, right click tightens it",
+    }, { 0: 10, 1: 7, 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
 
     // Store the Sandbox edges separately. The shared catalog defaults to the
     // original upgrade tree, without changing the count used by the protocol.
@@ -116,7 +122,7 @@ module.exports = function makeLiveTankTable(base) {
     link(19, [62]);
     link(20, [67]);
     link(31, [62]);
-    link(36, [56, 64]);
+    link(36, [56, 64, 74]);
 
     live[33] = { ...base[33], maxHealth: 72, barrels: base[33].barrels.map(b => b.bullet.type === "drone"
         ? { ...b, droneCount: 2, canControlDrones: true, bullet: { ...b.bullet, damage: 0.72, health: 2 } } : b) };

@@ -85,10 +85,18 @@ async function checkRoom(mode, xor) {
             await expectTank(65, "Pounder via manual selection");
             cycleTank();
             await expectTank(64, "new tank via H cycling");
+            command("bot_me", "smasher");
+            await expectTank(36, "Smasher");
+            upgrade(74);
+            await expectTank(74, "Smasher → Triassassin through the upgrade tree");
         } else {
             await keepTank(6, () => upgrade(73), "Glacier upgrade");
             await keepTank(6, () => command("bot_me", "glacier"), "bot_me Glacier");
             await keepTank(6, () => command("game_set_tank", "Pounder"), "game_set_tank Pounder");
+            await keepTank(6, () => command("bot_me", "triassassin"), "bot_me Triassassin");
+            command("bot_me", "smasher");
+            await expectTank(36, "Smasher");
+            await keepTank(36, () => upgrade(74), "Triassassin upgrade");
             command("bot_me", "tank");
             await expectTank(0, "return to Basic");
             if (mode === "ffa") {
@@ -115,7 +123,7 @@ try {
         return rooms.some(room => room.gamemode === "spec");
     }, "test server with a Spec room");
     const tanks = await api("tanks");
-    assert.equal(tanks.filter(Boolean).length, 72, "shared protocol registry retains its tank count");
+    assert.equal(tanks.filter(Boolean).length, 73, "shared protocol registry: 54 base tanks and 19 additions");
     const xor = MAGIC_NUM % tanks.filter(Boolean).length;
     const modes = ["sandbox", "duel1", "duel2", "duel3", "spec", "ffa"];
     await Promise.all(modes.map(mode => checkRoom(mode, xor)));
@@ -123,7 +131,7 @@ try {
     const base = JSON.parse(readFileSync(resolve(root, "diepcustom/src/Const/TankDefinitions.json"), "utf8"));
     for (const tank of base.filter(Boolean)) assert.deepEqual(tanks[tank.id].upgrades, tank.upgrades, tank.name);
     const newTanks = tanks.filter(t => t?.sandboxOnly);
-    assert.deepEqual(newTanks.map(t => t.id), Array.from({ length: 18 }, (_, i) => i + 56));
+    assert.deepEqual(newTanks.map(t => t.id), Array.from({ length: 19 }, (_, i) => i + 56));
     const reachable = new Set(), queue = [0];
     for (const id of queue) if (!reachable.has(id)) {
         reachable.add(id);
@@ -132,7 +140,9 @@ try {
     assert.deepEqual(newTanks.filter(t => !reachable.has(t.id)).map(t => t.name), ["Pounder"]);
     assert.equal(tanks[33].maxHealth, 72);
     assert.equal(tanks[50].postAddon, "autotwinsmasher");
-    console.log("PASS catalog: old tree preserved; all 18 additions marked Sandbox-only (17 in its tree)");
+    assert.deepEqual(tanks[36].sandboxUpgrades, [38, 50, 51, 56, 64, 74]);
+    assert.equal(tanks[74].barrels.length, 0);
+    console.log("PASS catalog: old tree preserved; all 19 additions marked Sandbox-only (18 in its tree)");
 } finally {
     proc.kill();
 }

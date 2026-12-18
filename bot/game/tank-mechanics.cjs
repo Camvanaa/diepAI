@@ -276,6 +276,147 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
     }
 
+    // Triassassin: a triangle killed by the body or by one of its triangles joins an evenly
+    // spaced ring around the body, up to 1 + Reload. Triangles gain half of what each Body
+    // Damage and Max Health point gives the body; the ring turns with the movement speed.
+    const RELOAD = 1, BODY_DAMAGE = 5, MAX_HEALTH = 6;
+    const NO_OWN_TEAM_COLLISION = 8, CAN_ESCAPE_ARENA = 256, HIDDEN_HEALTHBAR = 1;
+    const TAU = 2 * Math.PI, TRIANGLE_SIZE = 55 * Math.SQRT1_2;
+    const rings = new WeakMap();
+    const ringOf = (tank) => {
+        let ring = rings.get(tank);
+        if (!ring) rings.set(tank, ring = { members: [], phase: 0, radius: -1, omega: 0, tick: -1, reorder: false });
+        return ring;
+    };
+    const claimsTriangles = (tank) => alive(tank) && !!tank.definition?.flags?.canClaimTriangles;
+    const triangleLimit = (tank) => 1 + tank.cameraEntity.cameraData.values.statLevels.values[RELOAD];
+
+    // Once per tick per owner, before its first triangle moves.
+    function updateRing(tank, now) {
+        const ring = ringOf(tank);
+        if (ring.tick === now) return ring;
+        ring.tick = now;
+        const members = ring.members, limit = triangleLimit(tank);
+        for (let i = members.length; i-- > 0;) {
+            if (members[i].hash) continue;
+            members.splice(i, 1); // Deleted without destroy()
+            ring.reorder = true;
+        }
+        while (members.length > limit) members[members.length - 1].destroy();
+        const { x, y } = tank.positionData.values;
+        if (ring.reorder && members.length) {
+            // Respace in angular order and keep the ring's turn, so the triangles take the
+            // shortest way to their new slots.
+            const angleOf = (m) => Math.atan2(m.positionData.values.y - y, m.positionData.values.x - x);
+            members.sort((a, b) => angleOf(a) - angleOf(b));
+            let sx = 0, sy = 0;
+            members.forEach((m, i) => {
+                const a = angleOf(m) - TAU * i / members.length;
+                sx += Math.cos(a);
+                sy += Math.sin(a);
+            });
+            ring.phase = Math.atan2(sy, sx);
+        }
+        ring.reorder = false;
+        const inputs = tank.inputs, active = !inputs.deleted, size = tank.physicsData.values.size;
+        const radius = active && inputs.attemptingRepel() ? size + TRIANGLE_SIZE + 10
+            : active && inputs.attemptingShot() ? size * 4.8 + TRIANGLE_SIZE : size * 2.2 + TRIANGLE_SIZE;
+        ring.radius = ring.radius < 0 ? radius : ring.radius + (radius - ring.radius) * 0.3;
+        ring.omega = 0.06 * tank.cameraEntity.cameraData.values.movementSpeed;
+        ring.phase = (ring.phase + ring.omega) % TAU;
+        return ring;
+    }
+
+    class OrbitTriangle extends LivingEntity {
+        constructor(tank, shape) {
+            super(tank.game);
+            this.tank = tank;
+            const position = this.positionData.values, physics = this.physicsData.values;
+            position.x = shape.positionData.values.x;
+            position.y = shape.positionData.values.y;
+            position.angle = shape.positionData.values.angle;
+            physics.sides = 3;
+            physics.size = TRIANGLE_SIZE;
+            physics.flags |= NO_OWN_TEAM_COLLISION | CAN_ESCAPE_ARENA;
+            physics.pushFactor = 4;
+            physics.absorbtionFactor = 1;
+            this.relationsData.values.owner = tank;
+            this.relationsData.values.team = tank.relationsData.values.team;
+            this.styleData.values.color = tank.rootParent.styleData.values.color;
+            this.healthData.values.flags = HIDDEN_HEALTHBAR;
+            // Contact damage multipliers of a tank body (Smasher branch).
+            this.minDamageMultiplier = 1;
+            this.maxDamageMultiplier = 6;
+            this.scoreReward = 25;
+            this.updateStats();
+            this.healthData.values.health = this.healthData.values.maxHealth;
+            tank.rootParent.styleData.zIndex = tank.game.entities.zIndex++;
+            const ring = ringOf(tank);
+            ring.members.push(this);
+            ring.reorder = true;
+        }
+        updateStats() {
+            const stats = this.tank.cameraEntity.cameraData.values.statLevels.values;
+            this.damagePerTick = 5 + 0.5 * stats[BODY_DAMAGE];
+            const maxHealth = 30 + 10 * stats[MAX_HEALTH], health = this.healthData.values;
+            if (health.maxHealth === maxHealth) return;
+            if (health.maxHealth > 0) this.healthData.health = health.health * maxHealth / health.maxHealth;
+            this.healthData.maxHealth = maxHealth;
+        }
+        onKill(entity, weapon) {
+            this.tank.onKill?.(entity, weapon);
+        }
+        destroy(animate = true) {
+            const ring = rings.get(this.tank), at = ring ? ring.members.indexOf(this) : -1;
+            if (at >= 0) {
+                ring.members.splice(at, 1);
+                ring.reorder = true;
+            }
+            super.destroy(animate);
+        }
+        tick(tick) {
+            super.tick(tick);
+            if (!this.hash || this.deletionAnimation) return;
+            const tank = this.tank;
+            if (!claimsTriangles(tank)) return this.destroy();
+            const ring = updateRing(tank, tick), index = ring.members.indexOf(this);
+            if (index < 0) return this.destroy();
+            if (this.relationsData.values.team !== tank.relationsData.values.team) this.relationsData.team = tank.relationsData.values.team;
+            this.updateStats();
+            const angle = ring.phase + TAU * index / ring.members.length;
+            // Aim at the slot's next position; the owner moves once more first if it ticks later.
+            const lead = tank.id < this.id ? 1 : 2, center = tank.positionData.values, drift = tank.velocity;
+            const here = this.positionData.values;
+            let dx = center.x + drift.x * lead + Math.cos(angle) * ring.radius - here.x;
+            let dy = center.y + drift.y * lead + Math.sin(angle) * ring.radius - here.y;
+            const distance = Math.hypot(dx, dy), cap = drift.magnitude * lead + ring.omega * ring.radius + 18;
+            if (distance > cap) {
+                dx *= cap / distance;
+                dy *= cap / distance;
+            }
+            this.velocity.set({ x: dx, y: dy });
+            this.positionData.angle = angle + Math.PI / 2;
+        }
+    }
+
+    function claimTriangle(tank, shape) {
+        if (!claimsTriangles(tank) || !Entity.exists(shape) || shape.deletionAnimation) return;
+        if (ringOf(tank).members.length >= triangleLimit(tank)) return;
+        // Like the Necromancer: the shape disappears next tick instead of fading out.
+        shape.destroy(true);
+        if (shape.deletionAnimation) {
+            shape.deletionAnimation.frame = 0;
+            shape.styleData.opacity = 1;
+            shape.healthData.flags = HIDDEN_HEALTHBAR;
+        }
+        new OrbitTriangle(tank, shape);
+    }
+    const onKill = TankBody.prototype.onKill;
+    TankBody.prototype.onKill = function (entity, weapon) {
+        onKill.call(this, entity, weapon);
+        if (entity.arenaMobID === "triangle" && this.definition.flags.canClaimTriangles) claimTriangle(this, entity);
+    };
+
     // Serialization only: never change StyleData, team membership or physics.
     function packetColor(camera, entity) {
         const color = entity.styleData.values.color;

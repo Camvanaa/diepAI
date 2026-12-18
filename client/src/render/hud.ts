@@ -36,17 +36,17 @@ interface DeathSummary {
 
 const UPGRADE_PAD = 48, UPGRADE_PITCH = 115, UPGRADE_CARD = 104;
 
-function formatNumber(n: number): string {
+export function formatNumber(n: number): string {
     return Math.floor(n).toLocaleString("en-US");
 }
 
-function formatScoreShort(score: number): string {
+export function formatScoreShort(score: number): string {
     if (score >= 1_000_000) return `${(score / 1_000_000).toFixed(2)}m`;
     if (score >= 1_000) return `${(score / 1_000).toFixed(1)}k`;
     return String(Math.floor(score));
 }
 
-function formatDuration(ticks: number): string {
+export function formatDuration(ticks: number): string {
     const secs = Math.max(0, Math.floor(ticks * 0.04));
     const m = Math.floor(secs / 60);
     const s = secs % 60;
@@ -792,8 +792,7 @@ export class HudRenderer {
             return;
         }
         const panelRight = Math.max(258, 80 + 24 * Math.max(...cam.statLimits)) * u;
-        const hover = this.mouseX < panelRight && this.mouseY > viewH - 253 * u;
-        const target = cam.statsAvailable > 0 || hover || this.input?.holdUpgradePreview || this.input?.statQueue.length ? 1 : 0;
+        const target = cam.statsAvailable > 0 || this.input?.holdUpgradePreview || this.input?.holdMaxStat ? 1 : 0;
         if (this.reducedMotion) { this.statPanelSlide = target; return; }
         const rate = Math.fround(this.input?.holdMaxStat ? .15 : .05);
         const decay = Math.pow(1 - rate, Math.min(60, Math.max(0, dtSec * 60)));

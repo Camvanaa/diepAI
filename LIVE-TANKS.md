@@ -20,6 +20,16 @@
 - 发布：北京时间 15:53:48 欧服（`sandbox-tanks-00d0317995b4`）、15:56:54 上海服（`sandbox-tanks-f81df591ea5b`）。两服均在空服时只替换 `app/server.js` 和 `app/client/loader.js`。上海把沙盒限定叠加到毒伤反馈包 `75afa50b1e50`，现有 Native 和 `/mix` 已包含沙盒选车逻辑，未覆盖触屏前端。两服公网房间列表、车型数据及加载器校验通过，默认模型与信念权重不变。
 - 回滚：在对应主机的 `/opt/diep-game/releases/<发布名>/previous/` 备份中核对哈希，空服时成对原子换回 `app/server.js` 和 `app/client/loader.js`，再重启 `diep-game`。上海回滚到 `75afa50b1e50`，保留此前的毒伤反馈与触屏更新。
 
+## Triassassin（2026-12-13，仅上海）
+
+- 本地设计的沙盒车型，ID 74，排在 Smasher 的沙盒升级列表最后（`[38, 50, 51, 56, 64, 74]`）；普通树、1v1、Spec 和 FFA 都不能选。本体是没有炮管和附件的圆，血量 72，移速系数 1，视野 0.9。加点上限：移速、体伤、血量、回血 10，装填 7，子弹三项 0。定义在 [`bot/game/tank-pack.cjs`](bot/game/tank-pack.cjs)，机制在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。
+- 本体或它的三角撞死三角形时，若已有三角少于 1 + 装填点数，就像 Necromancer 收方块那样把它收为己方三角；满了则正常击杀。三角在圆周上等距排开并旋转，数量变化时按当前角度重新排位，转动相位连续。
+- 半径：默认 2.2 × 本体尺寸 + 38.9（45 级约 209），按住左键 4.8 × 尺寸 + 38.9（约 411），按住右键 尺寸 + 48.9（约 126）；两键同按以右键为准。半径每 tick 向目标靠近 30%。转速 0.06 × 当前移速 rad/tick：45 级 0 点约 0.079，10 点约 0.155。
+- 三角属性取体伤、血量每点对本体效果的一半：血量 30 + 10 × 血量点，接触伤害 5 + 0.5 × 体伤点，伤害倍率与坦克本体相同（对坦克 ×6）。三角不和自己的实体碰撞，击杀归本体所有者；所有者死亡或换车时三角消失。
+- `/api/tanks` 变为 73 个车型（19 个沙盒限定）。车型 ID 的异或编码随总数变化，重启前已打开的页面需刷新；两种客户端都读 `/api/tanks`，静态文件不变。
+- 检查：`node tools/live-tank-modes-check.mjs` 和 `node tools/triassassin-check.mjs`（参数均为 `SERVER_JS DEFAULT_DPOL SPEC_DPOL`），后者在回环测试服用开发者权限生成三角形，检查收编、上限、间距、三种半径、转速、血量、接触伤害、敌方颜色和换车清除。
+- 发布与回滚见 [`runs/deploy/triassassin-2026-12-13/README.md`](runs/deploy/triassassin-2026-12-13/README.md)（`runs/` 不进 Git）：上海只换 `app/server.js`（`e75a84c3…` → `5764ce45…`），空服时由 `install-triassassin.sh install` 切换并自检；回滚用同目录的 `install-triassassin.sh rollback`。
+
 ## 训练和评估：后续也保持原样
 
 - 用户确认两辆改动车不构成 Overlord 的本质威胁，本次**不重新评估胜率、不跑回归、不重训**。后续常规训练不需针对两车这次改动更新对手、配点、课程或权重。

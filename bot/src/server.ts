@@ -187,6 +187,15 @@ command("bot_remove", "", "Removes all AI bots and scripted opponents, and stops
     return m.game.gamemode === "sandbox" ? "All scripted opponents removed" : "All bots removed (bot_auto 1 brings one back)";
 }, "sandbox");
 
+command("full_hp", "", "Restores your tank to full health (Sandbox only)", true, (client) => {
+    const m = managerOf(client);
+    if (m.game.gamemode !== "sandbox") return "This command is only available in Sandbox";
+    const tank = client.camera?.cameraData.values.player as TankBody | null;
+    if (!tank || !isAlive(tank)) return "You need a living tank to use this command";
+    tank.healthData.health = tank.healthData.values.maxHealth;
+    return "Health fully restored";
+}, "sandbox");
+
 command("bot_auto", "[count]", "Keeps this many AI Overlords alive (0 = off)", true, (client, countArg) => {
     const m = managerOf(client);
     if (m.game.gamemode === "sandbox") return SANDBOX_OVERLORD_DISABLED;

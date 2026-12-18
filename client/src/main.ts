@@ -4,6 +4,7 @@ import { DiepNetClient } from "./net/client";
 import { ColorPalette } from "./render/colors";
 import { HudRenderer } from "./render/hud";
 import { TextCache } from "./render/textCache";
+import { ArenaHud } from "./ui/arena/arenaHud";
 import { type FrameInputContext, WorldRenderer } from "./render/world";
 import { GameConsole } from "./ui/console";
 import { RoomChat } from "./ui/roomChat";
@@ -32,7 +33,7 @@ declare global {
         __DIEP_NATIVE__?: {
             net: DiepNetClient;
             renderer: WorldRenderer;
-            hud: HudRenderer;
+            hud: HudRenderer | ArenaHud;
             console: GameConsole;
             input: InputController;
         };
@@ -78,7 +79,7 @@ async function bootstrap(): Promise<void> {
     window.visualViewport?.addEventListener("scroll", resize);
     resize();
 
-    let hud!: HudRenderer;
+    let hud!: HudRenderer | ArenaHud;
     let gameConsole!: GameConsole;
     let roomChat: RoomChat | undefined;
     const toggleConsole = () => {
@@ -132,7 +133,12 @@ async function bootstrap(): Promise<void> {
     renderer.config.showPerf = params.has("perf") ? params.get("perf") !== "0" : !mix;
     renderer.config.showFps = renderer.config.showPerf || (params.has("fps") && params.get("fps") !== "0");
 
-    hud = new HudRenderer(canvas, net, renderer, palette, textCache, toggleConsole, !mix);
+    // The comparison keeps the reference canvas HUD; the standalone page uses its own DOM interface.
+    hud = mix ? new HudRenderer(canvas, net, renderer, palette, textCache, toggleConsole, false)
+        : new ArenaHud(stage, canvas, net, renderer, palette, {
+            get: (name) => gameConsole?.getConvar(name) ?? null,
+            set: (name, value) => { gameConsole?.setConvar(name, value); },
+        });
 
     gameConsole = new GameConsole(net, renderer, palette, {
         get showUpgrades() {
@@ -152,6 +158,7 @@ async function bootstrap(): Promise<void> {
         onToggle: toggleConsole,
         showToggle: !mix,
     }, stage);
+    if (hud instanceof ArenaHud) hud.applySavedSettings();
 
     // Cached HTML from before the release is still playable with the new bundle.
     const chatTemplate = stage.querySelector<HTMLTemplateElement>("#room-chat-template");

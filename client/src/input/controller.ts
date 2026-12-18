@@ -300,6 +300,10 @@ export class InputController {
         const limit = cam.statLimits[statId] || 0;
         if (limit <= 0) return;
 
+        // A plain numeric key with no available points is not a pre-upgrade request.
+        // Only the explicit U/M modifiers may queue points for a future level.
+        if (cam.statsAvailable <= 0 && !this.holdUpgradePreview && !this.holdMaxStat) return;
+
         const current = cam.statLevels[statId] || 0;
         let queuedForThis = 0;
         for (let i = 0; i < this.statQueue.length; i++) {

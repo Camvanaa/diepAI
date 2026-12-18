@@ -84,10 +84,18 @@ index 3071944..a8e9fd9 100644
          for (let i = 0; i < count; ++i) {
              const boss = new TEntity(game);
 diff --git a/src/Gamemodes/Sandbox.ts b/src/Gamemodes/Sandbox.ts
-index 6478eb7..322bcf7 100644
+index 6478eb7..0563900 100644
 --- a/src/Gamemodes/Sandbox.ts
 +++ b/src/Gamemodes/Sandbox.ts
-@@ -47,6 +47,7 @@ export default class SandboxArena extends ArenaEntity {
+@@ -18,6 +18,7 @@
+ 
+ import GameServer from "../Game";
+ import ArenaEntity, { ArenaState } from "../Native/Arena";
++import TankBody from "../Entity/Tank/TankBody";
+ 
+ import ShapeManager from "../Misc/ShapeManager";
+ import { ArenaFlags } from "../Const/Enums";
+@@ -47,13 +48,20 @@ export default class SandboxArena extends ArenaEntity {
      public constructor(game: GameServer) {
          super(game);
  
@@ -95,6 +103,33 @@ index 6478eb7..322bcf7 100644
          this.arenaData.values.flags |= ArenaFlags.canUseCheats;
          this.state = ArenaState.OPEN; // Sandbox should start instantly, no countdown
          this.game.enableAchievements = false;
+ 
+         this.setSandboxArenaSize(0);
+     }
+-    
++
++    protected override updateScoreboard(scoreboardPlayers: TankBody[]) {
++        super.updateScoreboard(scoreboardPlayers);
++        // Keep the scoreboard, but don't broadcast the pointer to its current leader in Sandbox.
++        if (this.game.gamemode === "sandbox") this.arenaData.flags &= ~ArenaFlags.showsLeaderArrow;
++    }
++
+     public setSandboxArenaSize(playerCount: number) {
+         const arenaSize = Math.floor(25 * Math.sqrt(Math.max(playerCount, 1))) * 100;
+         this.updateBounds(arenaSize, arenaSize);
+     }
+diff --git a/client/input.js b/client/input.js
+index 9df3e89..805e335 100644
+--- a/client/input.js
++++ b/client/input.js
+@@ -89,6 +89,6 @@ window.setupInput = () => {
+ 
+     canvas.ondragstart = e => e.preventDefault();
+ 
+-    canvas.oncontextmenu = e => window.input.prevent_right_click() ? e.preventDefault() : null;
++    canvas.oncontextmenu = e => e.preventDefault();
+     
+     window.setLoadingStatus = str => loading.innerText = str;
 diff --git a/src/Entity/AI.ts b/src/Entity/AI.ts
 index 4b74c2d..63958ac 100644
 --- a/src/Entity/AI.ts
