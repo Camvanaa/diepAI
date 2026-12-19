@@ -1,4 +1,5 @@
 import type TankBody from "../diepcustom/src/Entity/Tank/TankBody";
+import { AIState } from "../diepcustom/src/Entity/AI";
 import type ObjectEntity from "../diepcustom/src/Entity/Object";
 import type { Entity } from "../diepcustom/src/Native/Entity";
 
@@ -18,7 +19,7 @@ const STALKER_SLOW_SECONDS = 8;
 const MANAGER_DRONES = 6;
 export const SPECIAL_ACTION = 1 << 12;
 
-/** The same visibility test for a camera, a bot observation and automatic targeting. */
+/** Cameras and bot observations can still see the fade and a nearby Landmine outline. */
 export function opacityFor(target: ObjectEntity, viewer: Entity | null): number {
     const style = target.styleData.values;
     // Interpolate to the driver's minimum opacity without flashing at either end.
@@ -40,9 +41,9 @@ export function opacityFor(target: ObjectEntity, viewer: Entity | null): number 
     return 0.35 * Math.max(0, 1 - Math.hypot(a.x - b.x, a.y - b.y) / DETECTION_RADIUS);
 }
 
-/** Keep the original auto-targeting rules for everything except fully cloaked tanks. */
-export function hiddenFromAutoAim(target: ObjectEntity, viewer: ObjectEntity): boolean {
-    return target.styleData.values.opacity === 0 && !!(target as TankBody).cloak?.active && opacityFor(target, viewer) === 0;
+/** Automatic weapons lose the lock at activation, even while the tank is fading. */
+export function hiddenFromAutoAim(target: ObjectEntity, _viewer: ObjectEntity): boolean {
+    return !!(target as TankBody).cloak?.active;
 }
 
 /** One cooldown per body, including when changing classes in Sandbox. */
@@ -137,6 +138,15 @@ export class ActiveCloak {
             }
             if (!pressed) return;
             this.started = tick;
+            // Weapons tick before the next AI scan. Clear queued fire and steering
+            // now so a later weapon in this same tick cannot follow a stale lock.
+            for (const ai of tank.game.entities.AIs) {
+                if (ai.target !== tank || ai.state === AIState.possessed) continue;
+                ai.target = null;
+                ai.state = AIState.idle;
+                ai.inputs.flags = 0;
+                ai.inputs.movement.set({ x: 0, y: 0 });
+            }
             this.shots = 0;
             this.damage = 0;
             this.damageLimit = tank.healthData.values.maxHealth / 5;

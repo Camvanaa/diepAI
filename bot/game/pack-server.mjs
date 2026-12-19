@@ -14,6 +14,28 @@ export function patchDamageIndicator(replace) {
         "    if (showIndicator && this.lastDamageAnimationTick !== this.game.tick && !(this.styleData.values.flags & 128 /* hasNoDmgIndicator */)) {");
 }
 
+// Use the engine's spatial query, team checks, cloak visibility and firing arcs.
+// Only automatic weapons should change targets when a player enters their range.
+function patchWeaponTargeting(replace) {
+    replace("  findTarget(tick) {", `  findTarget(tick) {
+    const weapon = this.owner instanceof AutoTurret || this.owner instanceof Drone;
+    if (weapon && this.target && !liveTankMechanics.canTrack(this, this.target)) this.target = null;`);
+    replace("    if (Entity.exists(this.target)) {",
+        "    if (Entity.exists(this.target) && (!weapon || liveTankMechanics.isPlayer(this.target))) {");
+    replace("    let closestDistSq = this.viewRange ** 2;", `    let closestDistSq = this.viewRange ** 2;
+    let foundPlayer = false;`);
+    replace("        if (!this.targetFilter(entity.positionData.values)) continue;",
+        `        if (weapon && !liveTankMechanics.isLiveTarget(entity)) continue;
+        if (!this.targetFilter(entity.positionData.values)) continue;`);
+    replace("        if (distSq < closestDistSq) {", `        if (weapon && distSq >= this.viewRange ** 2) continue;
+        const player = weapon && liveTankMechanics.isPlayer(entity);
+        if (foundPlayer && !player) continue;
+        if (distSq < closestDistSq || (player && !foundPlayer)) {
+          foundPlayer = player;`);
+    replace("      this.aimAtTarget();", `      if (this.owner instanceof Drone) liveTankMechanics.aimDrone(this, target);
+      else this.aimAtTarget();`);
+}
+
 // Share the release pack with the model-free server. Keep the training table unchanged.
 export function packServer(source, { bots = true, legacy = false } = {}) {
     function replace(needle, replacement, count = 1) {
@@ -36,6 +58,10 @@ function tankDefinitionsForMode(gamemode) {
     if (!tank && TankDefinitions[id]?.sandboxOnly) return;
     for`);
     replace("    const tank = getTankById(id);\n    const camera = this.cameraEntity;", "    const camera = this.cameraEntity;");
+    // The engine otherwise treats a numeric override as the condition for a square body.
+    const defaultSize = "tank.sides === 4 ? Math.SQRT2 * 32.5 : tank.sides === 16 ? Math.SQRT2 * 25 : 50";
+    replace(`this.baseSize = tank.baseSizeOverride ?? ${defaultSize};`,
+        `this.baseSize = tank.baseSizeOverride ?? (${defaultSize});`);
     // esbuild disambiguates the same local names differently in each entry point.
     const id = source.match(/const (tankId\d*) = r\.vi\(\) \^ TANK_XOR;/)?.[1];
     if (!id) throw new Error("Missing upgrade input");
@@ -57,6 +83,7 @@ function tankDefinitionsForMode(gamemode) {
     const encodedTank = "var TANK_XOR = magicNum % TankCount;";
     replace(encodedTank, `${encodedTank}\n${mechanics}`);
     patchDamageIndicator(replace);
+    patchWeaponTargeting(replace);
 
     const shoot = '    switch (this.definition.bullet.type) {\n      case "skimmer":';
     replace(shoot, `    switch (this.definition.bullet.type) {

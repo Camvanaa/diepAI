@@ -143,7 +143,8 @@ try {
     await a.command("bot_me", "star", "30000000");
     await until(() => a.state.camera.statLevels[7] === 3, "Health Regen 3");
     for (let i = 0; i < 2; ++i) await claimAt(a, 0, 0, `body kill ${i + 2}`);
-    const size = a.player().size;
+    const size = 50 * 1.01 ** 44;
+    assert(Math.abs(a.player().size - size * 0.85) < 1e-4);
     const radius = { normal: size * 2.2 + TRIANGLE_SIZE, wide: (size * 4.8 + TRIANGLE_SIZE) * 1.1, tight: size + TRIANGLE_SIZE + 10 };
     await expectRadius(a, 0, radius.normal, "default ring");
     // A triangle on the ring is killed by an orbiting triangle, not the body.

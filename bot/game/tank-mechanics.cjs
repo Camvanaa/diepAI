@@ -232,6 +232,42 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         bullet: { type: "drone", health: 0.3, damage: 0.6, speed: 1, scatterRate: 5,
             lifeLength: 0.2, sizeRatio: 0.6, absorbtionFactor: 0.1 } };
     const alive = (tank) => Entity.exists(tank) && !tank.deletionAnimation && tank.healthData.values.health > 0;
+    // A player can be human or bot controlled. Arena tanks such as Dominators
+    // have their own AI and stay in the ordinary target pool.
+    const isPlayer = entity => TankBody.isTank(entity) && !entity.ai &&
+        entity.cameraEntity.cameraData.values.player === entity;
+    const isLiveTarget = entity => entity.healthData && alive(entity) && entity.styleData.values.opacity > 0;
+    function canTrack(ai, entity) {
+        if (!isLiveTarget(entity) || !entity.isPhysical || !entity.physicsData.values.sides ||
+            entity.relationsData.values.team === ai.owner.relationsData.values.team) return false;
+        const from = ai.owner.rootParent.positionData.values, to = entity.positionData.values;
+        return (to.x - from.x) ** 2 + (to.y - from.y) ** 2 < ai.viewRange ** 2 && ai.targetFilter(to);
+    }
+
+    function aimDrone(ai, target) {
+        const drone = ai.owner, pos = drone.positionData.values, goal = target.positionData.values;
+        // Minions and contaminators aim a gun while strafing. Contact drones
+        // steer the hull itself, which retains 90% of its velocity each tick.
+        const gun = !drone.usePosAngle && (drone.minionBarrel || drone.weapon);
+        const speed = gun ? gun.bulletAccel : ai.aimSpeed;
+        if (!(speed > 0)) return ai.aimAtTarget();
+        const dx = goal.x - pos.x, dy = goal.y - pos.y;
+        let ticks = 1 + Math.hypot(dx, dy) / speed;
+        let x, y;
+        // Refine the arrival time and cap extrapolation at 0.8 s. The next
+        // physics step happens before the drone can steer toward this point.
+        for (let i = 0; i < 3; i++) {
+            ticks = Math.min(ticks, 20);
+            const drift = gun ? 1 : (1 - 0.9 ** ticks) * 10;
+            x = dx + target.velocity.x * ticks - drone.velocity.x * drift;
+            y = dy + target.velocity.y * ticks - drone.velocity.y * drift;
+            ticks = drift + Math.hypot(x, y) / speed;
+        }
+        ai.inputs.mouse.set({ x: pos.x + drone.velocity.x + x, y: pos.y + drone.velocity.y + y });
+        ai.inputs.movement.magnitude = 1;
+        ai.inputs.movement.angle = Math.atan2(y, x);
+    }
+
     function onlyTanks(drone, range) {
         drone.ai.viewRange = range;
         drone.ai.targetFilter = pos => !!drone.game.entities.collisionManager.getFirstMatch(pos.x, pos.y, 1, 1,
@@ -387,7 +423,8 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             ring.phase = Math.atan2(sy, sx);
         }
         ring.reorder = false;
-        const inputs = tank.inputs, active = !inputs.deleted, size = tank.physicsData.values.size;
+        // Keep the original reach at each level independently of Star's smaller hull.
+        const inputs = tank.inputs, active = !inputs.deleted, size = 50 * tank.scaleFactor;
         const radius = active && inputs.attemptingRepel() ? size + RING_PADDING + 10
             : active && inputs.attemptingShot() ? (size * 4.8 + RING_PADDING) * 1.1 : size * 2.2 + RING_PADDING;
         ring.radius = ring.radius < 0 ? radius : ring.radius + (radius - ring.radius) * 0.3;
@@ -507,5 +544,6 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         return ENEMY;
     }
 
-    return { ArmedDrone, SplittingCell, StatusRound, TrapRocket, statusCollision, packetColor, zoomActive };
+    return { ArmedDrone, SplittingCell, StatusRound, TrapRocket, statusCollision, packetColor, zoomActive,
+        isPlayer, isLiveTarget, canTrack, aimDrone };
 };

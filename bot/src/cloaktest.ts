@@ -200,19 +200,30 @@ test("policy observations follow the same detection radius", () => {
     assert.equal(observe().enemy, body);
 });
 
-test("automatic aiming loses distant targets even between scans, then reacquires up close", () => {
+test("auto aim drops on activation, ignores visible Landmine outlines and resumes on reveal", () => {
     const { game, body, player, tick } = fixture();
     const owner = player(650).body;
     const ai = new AI(owner);
     ai.target = body;
-    tick(1);
+    ai.inputs.flags = InputFlags.leftclick;
+    assert.equal(tick(1), 1);
+    assert.ok(ai.target === null);
+    assert.equal(ai.inputs.flags, 0);
+    game.entities.preTick(1);
+    assert.ok(ai.findTarget(1) === null && ai.findTarget(2) === null);
+    game.entities.postTick(1);
     tick(1 + 2 * tps);
     game.entities.preTick(51);
     assert.equal(ai.findTarget(51), null);
     assert.equal(ai.findTarget(52), null);
     owner.positionData.x = 250;
-    assert.equal(ai.findTarget(53) ?? ai.findTarget(54), body);
+    assert.ok(ai.findTarget(53) === null && ai.findTarget(54) === null);
     game.entities.postTick(51);
+    tick(55, 0);
+    tick(56);
+    game.entities.preTick(56);
+    assert.ok((ai.findTarget(56) ?? ai.findTarget(57)) === body);
+    game.entities.postTick(56);
 });
 
 test("disconnecting during a cloak restores normal visibility and movement", () => {

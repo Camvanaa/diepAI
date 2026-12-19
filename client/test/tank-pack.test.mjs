@@ -31,8 +31,7 @@ new Function("module", "require", "__dirname", packServer(bundle.text, { bots: f
 const { Game, Sandbox, Camera, Tank, Bullet, Trap, Triangle, Inputs, tanks } = mod.exports;
 const PRIMARY = 1, RIGHT = 1 << 7, F = 1 << 12;
 
-function spawn(id) {
-    const game = new Game(Sandbox, "Sandbox");
+function spawn(id, game = new Game(Sandbox, "Sandbox")) {
     clearInterval(game._tickInterval);
     const inputs = new Inputs();
     const camera = new Camera(game, { inputs, notify() {} });
@@ -250,6 +249,123 @@ test("Overtrapper splits eight drones between manual and autonomous steering", (
     }
 });
 
+function targetingFixture(id) {
+    const { game, tank, run, fired } = spawn(id);
+    run(0);
+    const weapon = fired().find(e => e.ai) ?? tank.children.find(e => e.ai);
+    const ai = weapon.ai;
+    const place = (e, x, y = 0) => Object.assign(e.positionData.values, { x, y });
+    if (weapon.tank) place(weapon, 0);
+    const player = (x, type = 0) => {
+        const other = spawn(type, game);
+        place(other.tank, x);
+        return other.tank;
+    };
+    function scan(ticks = 2) {
+        for (let i = 0; i < ticks; i++) {
+            game.entities.preTick(++game.tick);
+            ai.tick(game.tick);
+            game.entities.postTick(game.tick);
+        }
+        return ai.target;
+    }
+    return { game, tank, weapon, ai, place, player, scan };
+}
+
+for (const id of [39, 50, 12, 25, 52]) {
+    test(`${tanks[id].name} switches from a shape to a visible enemy and drops invalid locks`, () => {
+        const { game, tank, ai, place, player, scan } = targetingFixture(id);
+        const shape = new Triangle(game, false);
+        place(shape, 100);
+        const ally = player(150);
+        ally.relationsData.team = tank.relationsData.values.team;
+        const far = player(ai.viewRange + 10);
+        assert.ok(scan() === shape);
+        const enemy = player(550);
+        const closer = player(400);
+        assert.ok(scan() === closer, "nearest enemy takes priority over a closer shape");
+        place(enemy, 200);
+        assert.ok(scan() === closer, "keep the lock while it is valid");
+        closer.healthData.health = 0;
+        assert.ok(scan() === enemy, "retarget on death");
+        place(enemy, ai.viewRange + 1);
+        assert.ok(scan() === shape, "drop out-of-range players");
+        place(far, 500);
+        assert.ok(scan() === far);
+        far.relationsData.team = tank.relationsData.values.team;
+        assert.ok(scan() === shape, "drop a player who changes teams");
+    });
+}
+
+test("drones and turrets drop all three cloaks immediately, through fading and outlines", () => {
+    for (const id of [12, 41]) for (const type of [21, 26, 38]) {
+        const { game, player, scan, ai } = targetingFixture(id);
+        const enemy = player(350, type);
+        assert.ok(scan() === enemy);
+        assert.ok(ai.inputs.attemptingShot());
+        enemy.inputs.flags = type === 26 ? F : RIGHT;
+        enemy.tick(++game.tick);
+        assert.equal(enemy.styleData.values.opacity, 1);
+        assert.ok(ai.target === null && !ai.inputs.attemptingShot(), "clear before any AI tick");
+        assert.ok(scan() === null, "no lock during the fade");
+        enemy.inputs.flags = 0;
+        for (let i = 0; i < 51; i++) enemy.tick(++game.tick);
+        assert.equal(enemy.styleData.values.opacity, 0);
+        assert.ok(scan() === null, "even a nearby Landmine stays untargetable");
+        enemy.cloak.end();
+        assert.ok(scan() === enemy, "reacquire after reveal");
+    }
+});
+
+test("Auto 3 drops a player outside its turret arc and selects a reachable target", () => {
+    const { player, place, scan, ai } = targetingFixture(41);
+    const enemy = player(350);
+    assert.ok(scan() === enemy);
+    place(enemy, -350);
+    assert.equal(ai.targetFilter(enemy.positionData.values), false);
+    const other = player(550);
+    assert.ok(scan() === other);
+});
+
+test("drone aim leads crossing players, compensates lateral drift and yields to manual controls", () => {
+    const { game, tank, weapon, player, scan, ai } = targetingFixture(12);
+    const enemy = player(300);
+    enemy.velocity.y = 8;
+    assert.ok(scan() === enemy);
+    const lead = ai.inputs.mouse.y;
+    assert.ok(lead > 0 && lead <= 8 * 20);
+    weapon.velocity.y = 8;
+    scan(1);
+    assert.ok(ai.inputs.mouse.y < lead);
+    enemy.velocity.y = -8;
+    scan(1);
+    assert.ok(ai.inputs.mouse.y < 0);
+    tank.inputs.mouse.set({ x: 100, y: 0 });
+    tank.inputs.flags = PRIMARY;
+    weapon.tick(++game.tick);
+    assert.equal(weapon.positionData.values.angle, 0);
+    tank.inputs.flags = RIGHT;
+    weapon.tick(++game.tick);
+    assert.equal(weapon.positionData.values.angle, Math.PI);
+});
+
+test("an unupgraded Overlord drone intercepts a crossing tank before it leaves range", () => {
+    const { game, weapon, player, place, scan } = targetingFixture(12);
+    const enemy = player(365);
+    place(enemy, 365, -200);
+    enemy.velocity.y = 11;
+    const contact = weapon.physicsData.values.size + enemy.physicsData.values.size;
+    for (let tick = 0; tick < 60; tick++) {
+        scan(1);
+        weapon.applyPhysics();
+        weapon.tick(game.tick);
+        enemy.positionData.y += enemy.velocity.y;
+        const drone = weapon.positionData.values, body = enemy.positionData.values;
+        if (Math.hypot(drone.x - body.x, drone.y - body.y) < contact) return;
+    }
+    assert.fail("drone missed the crossing tank");
+});
+
 test("Falcon's sniper uses secondary input independently of the three rear barrels", () => {
     const { tank, run, fired } = spawn(59);
     const sniper = tank.barrels[0];
@@ -280,6 +396,51 @@ test("Tyrant only launches rockets with F, even after a full idle or auto-fire r
     manual.tank.styleData.flags |= 4;
     manual.run(F);
     assert.equal(manual.tank.styleData.values.flags & 4, 0, "rocket fire ends spawn protection");
+});
+
+test("Smasher upgrades change movement and incoming knockback independently of outgoing push", () => {
+    const { game, tank, run } = spawn(0);
+    const camera = tank.cameraEntity.cameraData.values;
+    const normalSpeed = camera.movementSpeed, normalPush = tank.physicsData.values.pushFactor;
+    const collider = new Triangle(game, false);
+    collider.positionData.x = tank.positionData.values.x - 10;
+    for (const [id, speed, absorption] of [
+        [38, 1.15, 0.8], [50, 1.15, 0.8], [51, 1.2, 0.8], [56, 1.1, 0.1], [64, 1.15, 0.8],
+        [36, 1, 1], [74, 1, 1], [0, 1, 1],
+    ]) {
+        tank.setTank(id);
+        assert.ok(Math.abs(camera.movementSpeed / normalSpeed - speed) < 1e-6);
+        assert.equal(tank.physicsData.values.pushFactor, normalPush);
+        assert.equal(tank.physicsData.values.absorbtionFactor, absorption);
+        tank.setInvulnerability(true);
+        assert.equal(tank.physicsData.values.absorbtionFactor, 0);
+        tank.setInvulnerability(false);
+        assert.equal(tank.physicsData.values.absorbtionFactor, absorption);
+        tank.velocity.set({ x: 0, y: 0 });
+        tank.receiveKnockback(collider);
+        assert.ok(Math.abs(tank.velocity.magnitude - collider.physicsData.values.pushFactor * absorption) < 1e-6);
+    }
+    tank.setTank(38);
+    run(RIGHT);
+    assert.ok(Math.abs(camera.movementSpeed / normalSpeed - 1.15 * 1.2) < 1e-6);
+});
+
+test("Star scales its hull to 85% and keeps 1x speed across upgrades and tank changes", () => {
+    const { tank } = spawn(0);
+    const camera = tank.cameraEntity;
+    for (const level of [1, 30, 45]) {
+        camera.setLevel(level);
+        camera.setStat(0, level === 1 ? 0 : 5);
+        const normalSize = tank.physicsData.values.size;
+        const normalSpeed = camera.cameraData.values.movementSpeed;
+        tank.setTank(74);
+        assert.equal(tank.definition.speed, 1);
+        assert.equal(tank.baseSize, 42.5);
+        assert.ok(Math.abs(tank.physicsData.values.size - normalSize * 0.85) < 1e-6);
+        assert.equal(camera.cameraData.values.movementSpeed, normalSpeed);
+        tank.setTank(0);
+        assert.ok(Math.abs(tank.physicsData.values.size - normalSize) < 1e-6);
+    }
 });
 
 test("Star has three equal guards at 1.5x, 1x and 0.5x Smasher speed", () => {
@@ -340,7 +501,7 @@ test("Star extends only the left-click orbit by 10%, including the fixed offset"
     tank.onKill(new Triangle(game, false), tank);
     const ammo = game.entities.inner.find(e => e?.relationsData?.values.owner === tank && e.physicsData.values.sides === 3);
     const { x, y } = tank.positionData.values;
-    const size = tank.physicsData.values.size, padding = 55 * Math.SQRT1_2;
+    const size = spawn(0).tank.physicsData.values.size, padding = 55 * Math.SQRT1_2;
     const normal = size * 2.2 + padding, tight = size + padding + 10;
     for (const [flags, radius] of [[0, normal], [PRIMARY, (size * 4.8 + padding) * 1.1],
         [RIGHT, tight], [PRIMARY | RIGHT, tight], [0, normal]]) {

@@ -44,8 +44,12 @@ The local server above includes the extended Sandbox tree. Spawn in Sandbox, ope
 | Overtrapper and Hybrid | Drones match Overlord’s speed at the same upgrade level (0.8×). The trap and main gun keep their previous speeds. |
 | Falcon | Right click fires the sniper. Left click or **E** fires only the three rear guns. |
 | Tyrant | **F** launches rocket drones in Native. Regular drones replenish automatically. Left click and **E** cannot launch rockets. |
-| Star (formerly Triassassin) | Three equally sized pentagons use Smasher’s guard color and spin at 0.5×, 1× and 1.5× its speed. Each Health Regen point adds one triangle slot, from 1 to 11. Native shows captured triangles shrinking to 55% of their original radius over 0.32 seconds. The final hitbox and 0.5 push factor apply immediately. Left click extends the orbit 10% farther. Right click still tightens it. |
+| Star (formerly Triassassin) | The body and guards are 15% smaller at 1× movement speed. Three equal pentagons spin at 0.5×, 1× and 1.5× Smasher’s rotation speed. Each Health Regen point adds one triangle slot, from 1 to 11. Native shows captured triangles shrinking to 55% of their original radius over 0.32 seconds. The final hitbox and 0.5 push factor apply immediately. The smaller body keeps the same orbit distances, including the 10% bonus on left click and the tight orbit on right click. |
+| Landmine, Auto Smasher and Cell | 1.15× base speed and 0.8× incoming knockback. Landmine's cloak still multiplies its speed by 1.2. |
+| Spike and Mega Smasher | Spike has 1.2× base speed and 0.8× incoming knockback. Mega Smasher has 1.1× base speed and takes 0.1× knockback. |
 | All traps | The trap radius and collision size increase by 30%, including Blaster fragments. |
+
+Automatic turrets and drones prioritize visible enemy players over shapes within their usual range and firing arcs. A valid player lock stays stable. Cloaking breaks it immediately, including during the fade and while a nearby Landmine outline is visible. Drones lead moving targets and account for their own drift. Manual steering and repulsion still take priority.
 
 Rebuild the patched server and Native client together, then refresh open tabs. Run `node bot/build.mjs --live` and `node --test bot/out/cloaktest.js client/test/tank-pack.test.mjs client/test/render-entity.test.mjs` for model-free checks.
 

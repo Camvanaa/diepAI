@@ -21,7 +21,7 @@ module.exports = function makeLiveTankTable(base) {
         };
     };
 
-    add(56, "Mega Smasher", [], { fieldFactor: 0.9, absorbtionFactor: 0.1, speed: 1.2, maxHealth: 180, postAddon: "megasmasher" },
+    add(56, "Mega Smasher", [], { fieldFactor: 0.9, absorbtionFactor: 0.1, speed: 1.1, maxHealth: 180, postAddon: "megasmasher" },
         { 0: 10, 1: 0, 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
     add(57, "Auto Tri-Angle", [
         barrel({ recoil: 0.2 }),
@@ -61,7 +61,7 @@ module.exports = function makeLiveTankTable(base) {
     { 2: ["Drone Damage", 7], 3: ["Drone Health", 7], 4: ["Drone Speed", 7] });
     add(64, "Cell", [barrel({ size: 0, width: 96.6, reload: 30, droneCount: 1, canControlDrones: false },
         { type: "split", splitParams: { maxSplitCount: 2, splitBulletCount: 2, splitAngle: 0.52359877, sizeRatio: 0.75 }, speed: 0.5, lifeLength: -1 })],
-    { upgradeMessage: "Left click to launch a splitting cell", fieldFactor: 0.9, speed: 1.225, maxHealth: 120, postAddon: "cell" },
+    { upgradeMessage: "Left click to launch a splitting cell", fieldFactor: 0.9, maxHealth: 120, postAddon: "cell" },
     { 0: 10, 1: ["Division Rate", 10], 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
     add(65, "Pounder", [barrel({ width: 57, reload: 2, recoil: 8 }, { health: 1.25, damage: 1.25, speed: 0.7, absorbtionFactor: 0.1 })],
         { upgrades: [10] });
@@ -99,6 +99,7 @@ module.exports = function makeLiveTankTable(base) {
     ], { fieldFactor: 0.8 });
     // Star's ring capacity scales with Health Regen. It has no barrels to reload.
     add(74, "Star", [], {
+        baseSizeOverride: 50 * 0.85, speed: 1,
         fieldFactor: 0.9, preAddon: "star", flags: { ...base[0].flags, canClaimTriangles: true },
         upgradeMessage: "Claim 1 triangle plus 1 per Health Regen point. Left click widens the orbit, right click tightens it.",
     }, { 0: 10, 1: 0, 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
@@ -137,8 +138,12 @@ module.exports = function makeLiveTankTable(base) {
     live[33] = { ...base[33], maxHealth: 72, barrels: base[33].barrels.map(b => b.bullet.type === "drone"
         ? { ...b, droneCount: 4, canControlDrones: b.angle < PI,
             bullet: { ...b.bullet, speed: overlordSpeed, damage: 0.72, health: 2 } } : b) };
-    live[50] = { ...base[50], maxHealth: 120, speed: 1.325, postAddon: "autotwinsmasher",
+    live[50] = { ...base[50], maxHealth: 120, postAddon: "autotwinsmasher",
         stats: base[50].stats.map((s, i) => i === 1 || i === 4 ? { ...s, max: 0 } : s) };
+    // Landmine, Auto Smasher, Spike and Cell take 80% of normal knockback.
+    for (const id of [38, 50, 51, 64]) {
+        live[id] = { ...live[id], speed: id === 51 ? 1.2 : 1.15, absorbtionFactor: 0.8 };
+    }
     return {
         catalog: live,
         standard: live.slice(0, base.length),
