@@ -41,15 +41,15 @@ module.exports = function makeLiveTankTable(base) {
     add(60, "Machine Gun II", [barrel({ size: 115, reload: 0.38, isTrapezoid: true }, { damage: 0.7, scatterRate: 3 })],
         { levelRequirement: 30, upgrades: [61, 69] });
     const flame = {
-        type: "flame", health: 50, damage: 0.25, rangeFactor: 1.5, endDamageRatio: 0.25,
+        type: "flame", health: 7, damage: 0.25, rangeFactor: 1.5, endDamageRatio: 0.25,
         // Keep fractional ticks so half-second pulses alternate between 13 and 12 ticks.
-        burnDamage: 0.2, burnInterval: 0.5 * 25, burnDuration: 0.5 * 25, burnPerReload: 0.75 * 25,
+        burnDamage: 0.2, burnInterval: 0.5 * 25, burnDuration: 0.5 * 25, burnPerPoint: 0.75 * 25,
     };
     add(61, "Flame Thrower", [
         barrel({ size: 110, width: 40, reload: 0.8, recoil: 0.25 }, flame),
         barrel({ size: 75, width: 24, reload: 0.25, recoil: 0.25, isTrapezoid: true, trapezoidDirection: PI }, flame),
-    ], { upgradeMessage: "Flames deal less damage at range. Burn lasts 0.5s + 0.75s per Reload point and refreshes on hit." },
-    { 2: ["Flame Damage", 7], 3: ["Flame Penetration", 0], 4: ["Flame Speed", 7] });
+    ], { upgradeMessage: "Burn lasts 0.5s. Each Flame Duration point adds 0.75s and increases flame penetration." },
+    { 2: ["Flame Damage", 7], 3: ["Flame Duration", 7], 4: ["Flame Speed", 7] });
     add(62, "Barricade", [0, 0.3, 0.6].map((delay, i) =>
         barrel({ size: 100 - i * 20, width: 40, delay, reload: 1.5, recoil: 0.2, addon: "trapLauncher" },
             { type: "trap", sizeRatio: 0.8, health: 1.25, speed: 3.5, lifeLength: 3 })), { fieldFactor: 0.85 });

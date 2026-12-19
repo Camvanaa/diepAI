@@ -4,7 +4,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     Barrel, Bullet, ClientCamera, ColorsHexCode, Drone, Entity, Flame, Inputs, LivingEntity, ObjectEntity, TankBody, Trap }) {
     const TANK = 2, ENEMY = 15, POISON = 7, FROST = 19, POISON_GLOW = 20;
     const VISIBLE = 1, DRAW_FIRST = 8, STAR = 16, NO_DAMAGE_FLASH = 128, TRAPEZOID = 1;
-    const LEFT_CLICK = 1, RELOAD = 1, DAMAGE = 2, PENETRATION = 3;
+    const LEFT_CLICK = 1, DAMAGE = 2, PENETRATION = 3;
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
     const EMBER = 21;
@@ -162,11 +162,11 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         constructor(barrel, tank, definition, angle) {
             super(barrel, tank, definition, angle);
             const settings = barrel.definition.bullet;
-            const reload = tank.cameraEntity.cameraData.values.statLevels.values[RELOAD];
+            const durationPoints = tank.cameraEntity.cameraData.values.statLevels.values[PENETRATION];
             this.hits = new WeakSet();
             this.peakDamage = this.damagePerTick;
             this.burnDamage = this.peakDamage / settings.damage * settings.burnDamage;
-            this.burnDuration = settings.burnDuration + reload * settings.burnPerReload;
+            this.burnDuration = settings.burnDuration + durationPoints * settings.burnPerPoint;
             this.muzzleX = this.positionData.values.x;
             this.muzzleY = this.positionData.values.y;
 
@@ -176,17 +176,16 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             // preserving muzzle speed, lifetime and the original fade.
             const steps = this.lifeLength - 2;
             const coast = (1 - 0.9 ** steps) / 0.1;
-            const range = this.baseSpeed * coast * settings.rangeFactor;
-            this.sustain = (range - this.baseSpeed * coast) / (steps - coast);
-            this.rangeSquared = range * range;
+            this.range = this.baseSpeed * coast * settings.rangeFactor;
+            this.sustain = (this.range - this.baseSpeed * coast) / (steps - coast);
             this.falloff = 1 - settings.endDamageRatio;
         }
         tick(now) {
             super.tick(now);
             if (now === this.spawnTick + 1) this.baseAccel = this.sustain;
             const { x, y } = this.positionData.values;
-            const distanceSquared = (x - this.muzzleX) ** 2 + (y - this.muzzleY) ** 2;
-            this.damagePerTick = this.peakDamage * (1 - this.falloff * Math.min(1, distanceSquared / this.rangeSquared));
+            const distance = Math.hypot(x - this.muzzleX, y - this.muzzleY);
+            this.damagePerTick = this.peakDamage * (1 - this.falloff * Math.min(1, distance / this.range));
         }
         tankPackHit(target) {
             if (this.hits.has(target) || !alive(target) || !target.damageReduction) return;
