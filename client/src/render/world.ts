@@ -2,7 +2,6 @@ import { PlayerPredictor } from "../input/predictor";
 import {
     ArenaFlags,
     CameraFlags,
-    ColorId,
     ComponentBit,
     PhysicsFlags,
     PositionFlags,
@@ -20,6 +19,8 @@ import { TextCache } from "./textCache";
 const GRID_STEP = 50; // Exact WASM grid tile size in world units (Func 980 op 7815)
 const FRAME_MS_60 = 1000.0 / 60.0; // Exact WASM smoothing base (16.666666666666668)
 const PI2 = Math.PI * 2;
+const PREDATOR_ID = 28;
+const STAR_SHRINK_MS = 320;
 const f32 = Math.fround;
 
 function clamp01(v: number): number {
@@ -199,9 +200,13 @@ export class WorldRenderer {
         ent.renderBorderWidth = pose.borderWidth;
         ent.overlayOpacity = clamp01(Math.fround(lop));
 
-        // Exact WASM Func 200 ops 386..401: 40ms spawn pop-in opacity ramp
         const ageMs = now - ent.createdAtMs;
-        if (ageMs >= 0 && ageMs < 40.0) {
+        if (ent.styleFlags & StyleFlags.starClaim) {
+            // The captured triangle replaces a full-size shape without a spawn flash.
+            const t = clamp01(ageMs / STAR_SHRINK_MS);
+            ent.renderSize *= 2 - t * t * (3 - 2 * t);
+        } else if (ageMs >= 0 && ageMs < 40.0) {
+            // Normal 40ms spawn pop-in opacity ramp.
             lop *= ageMs / 40.0;
         }
         ent.renderOpacity = clamp01(Math.fround(lop));
@@ -356,8 +361,11 @@ export class WorldRenderer {
             const useCoords = player === null || (cam.cameraFlags & CameraFlags.usesCameraCoords) !== 0;
             const targetX = useCoords ? cam.cameraX : playerPosX;
             const targetY = useCoords ? cam.cameraY : playerPosY;
-            const playerKey = useCoords ? 0 : selfPlayerKey;
-            const acquired = playerKey !== 0 && playerKey !== this.cameraPlayerKey;
+            // Keep the same player while scoped so unlocking follows the normal
+            // camera smoothing curve and skips the respawn position and FOV jump.
+            const scoped = useCoords && player !== null && cam.tank === PREDATOR_ID;
+            const playerKey = useCoords && !scoped ? 0 : selfPlayerKey;
+            const acquired = !useCoords && playerKey !== 0 && playerKey !== this.cameraPlayerKey;
 
             if (acquired) {
                 this.camX = targetX;
@@ -724,8 +732,6 @@ export class WorldRenderer {
             const softStroke = this.config.strokeSoftColor;
             let fill = entry.fill;
             let stroke = softStroke ? entry.stroke : this.palette.solidStrokeColor;
-            // A fine rim separates the three overlapping black pentagons.
-            if (e.color === ColorId.Black && e.sides === 5) stroke = "#292929";
 
             // f200 resolves root style for both effects. Damage is continuous; flash then tints fill.
             if (rootDmgFlash > 0) {

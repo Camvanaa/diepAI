@@ -9,12 +9,13 @@ export const STALKER_SLOWED = 1 << 9;
 const DETECTION_RADIUS = 600;
 const LANDMINE_FADE_SECONDS = 2;
 const CLOAK_FADE_SECONDS = 1.5;
+const CLOAK_SECONDS = 20;
 const COOLDOWN_SECONDS = 30;
 const STALKER_SHOTS = 3;
 const STALKER_DAMAGE = 1.5;
 const STALKER_SLOW_PERCENT = 25;
 const STALKER_SLOW_SECONDS = 8;
-const MANAGER_DRONES = 4;
+const MANAGER_DRONES = 6;
 export const SPECIAL_ACTION = 1 << 12;
 
 /** The same visibility test for a camera, a bot observation and automatic targeting. */
@@ -65,7 +66,7 @@ export class ActiveCloak {
         return this.tank.definition.name === "Stalker" && this.tank.game.tick < this.slowedUntil;
     }
     get speed(): number {
-        if (this.active) return this.tank.definition.name === "Landmine" ? 1.2 : 0.5;
+        if (this.active) return this.tank.definition.name === "Landmine" ? 1.2 : 0.7;
         if (this.slowed) return 1 - STALKER_SLOW_PERCENT / 100;
         return 1;
     }
@@ -115,7 +116,7 @@ export class ActiveCloak {
             this.slowedUntil = 0;
             if (!landmine) tank.calculateStatData();
         }
-        const duration = (landmine ? 20 : 15) * this.tps;
+        const duration = CLOAK_SECONDS * this.tps;
         const pressed = held && !this.held;
         this.held = held;
         if (this.active && (tick - this.started >= duration || (pressed && !manager))) {

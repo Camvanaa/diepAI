@@ -106,6 +106,7 @@ export const enum StyleFlags {
     hasNoDmgIndicator = 1 << 7,
     landmineOutline = 1 << 8,
     stalkerSlowed = 1 << 9,
+    starClaim = 1 << 10,
 }
 
 export const enum PositionFlags {

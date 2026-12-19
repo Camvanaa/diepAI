@@ -141,14 +141,17 @@ test("Manager boosts existing and new drones through the cloak without stacking"
     const normal = first.baseAccel;
     assert.equal(normal, 20 * 0.8);
     run(F);
-    for (let now = game.tick; now <= 251; now++) {
+    for (let now = game.tick; now <= 341; now++) {
+        // The two drones already present when F was pressed do not count.
+        // Make room for two replacements after the fourth new launch on tick 226.
+        if (now === 230) for (const drone of fired().slice(0, 2)) drone.destroy(false);
         if (now > game.tick) run(now % 2 ? PRIMARY : 0);
-        // At baseline Reload, two drones already exist and the fourth new one spawns on 226.
-        assert.equal(tank.cloak.active, now < 226);
-        assert.equal(tank.cameraEntity.cameraData.values.movementSpeed, now < 226 ? speed / 2 : speed);
+        assert.equal(tank.cloak.active, now < 316);
+        const expected = now < 316 ? speed * 0.7 : speed;
+        assert.ok(Math.abs(tank.cameraEntity.cameraData.values.movementSpeed - expected) < 1e-9);
         for (const drone of fired()) {
             drone.tick(now);
-            const boosted = now < 226 || now - drone.spawnTick < 25;
+            const boosted = now < 316 || now - drone.spawnTick < 25;
             assert.equal(drone.baseAccel, normal * (boosted ? 1.2 : 1));
             assert.equal(drone.ai.aimSpeed, drone.baseAccel);
             assert.equal(drone.ai.movementSpeed, drone.baseAccel);
@@ -157,7 +160,7 @@ test("Manager boosts existing and new drones through the cloak without stacking"
     assert.equal(fired().length, 6);
 });
 
-test("Manager times out after 15s even with a full fleet and cools down from reveal", () => {
+test("Manager times out after 20s even with a full fleet and cools down from reveal", () => {
     const { game, tank, run, fired } = spawn(26);
     const camera = tank.cameraEntity.cameraData.values;
     const speed = camera.movementSpeed;
@@ -165,10 +168,10 @@ test("Manager times out after 15s even with a full fleet and cools down from rev
     assert.equal(fired().length, 6);
     const [drone] = fired();
     run(F);
-    run(0, 374);
+    run(0, 499);
     drone.tick(game.tick);
     assert.equal(tank.styleData.values.opacity, 0);
-    assert.equal(camera.movementSpeed, speed / 2);
+    assert.ok(Math.abs(camera.movementSpeed - speed * 0.7) < 1e-9);
     assert.equal(drone.baseAccel, 20 * 0.8 * 1.2);
     run(0);
     drone.tick(game.tick);
@@ -180,10 +183,10 @@ test("Manager times out after 15s even with a full fleet and cools down from rev
     assert.equal(tank.cloak.active, false);
     run(0);
     run(F);
-    assert.equal(camera.movementSpeed, speed / 2);
+    assert.ok(Math.abs(camera.movementSpeed - speed * 0.7) < 1e-9);
 });
 
-test("Manager counts only four new drones, then waits 30 seconds for another F press", () => {
+test("Manager counts six new drones, then waits 30 seconds for another F press", () => {
     const { tank, run, fired } = spawn(26);
     run(0, 300);
     assert.equal(fired().length, 6);
@@ -192,12 +195,12 @@ test("Manager counts only four new drones, then waits 30 seconds for another F p
     run(0, 100);
     assert.equal(tank.styleData.values.opacity, 0);
     assert.equal(fired().length, 6);
-    for (let i = 1; i <= 4; i++) {
+    for (let i = 1; i <= 6; i++) {
         fired()[0].destroy(false);
         run(0);
         assert.equal(fired().length, 6);
-        assert.equal(tank.styleData.values.opacity, i === 4 ? 1 : 0);
-        if (i < 4) run(RIGHT, 45);
+        assert.equal(tank.styleData.values.opacity, i === 6 ? 1 : 0);
+        if (i < 6) run(RIGHT, 45);
     }
     run(0, 747);
     run(F);
@@ -279,23 +282,40 @@ test("Tyrant only launches rockets with F, even after a full idle or auto-fire r
     assert.equal(manual.tank.styleData.values.flags & 4, 0, "rocket fire ends spawn protection");
 });
 
-test("Star uses three black pentagons and claims half-size triangles with 0.5 push", () => {
-    const { game, tank, run } = spawn(74);
+test("Star uses Smasher guards with outer-to-inner speeds of 9x, 3x and 1x", () => {
+    const smasher = spawn(36);
+    const ref = smasher.tank.children.find(e => e.physicsData.values.sides === 6);
+    const before = ref.positionData.values.angle;
+    smasher.run(0);
+    const step = ref.positionData.values.angle - before;
+    assert.ok(step > 0);
+    const { tank, run } = spawn(74);
     assert.equal(tank.definition.name, "Star");
-    const guards = tank.children.filter(e => e.physicsData.values.sides === 5);
+    const guards = tank.children.filter(e => e.physicsData.values.sides === 5)
+        .sort((a, b) => b.physicsData.values.size - a.physicsData.values.size);
     assert.equal(guards.length, 3);
     const initial = guards.map(g => g.positionData.values.angle);
     run(0);
     guards.forEach((g, i) => {
-        assert.equal(g.styleData.values.color, 18);
-        assert.ok(Math.abs(g.positionData.values.angle - initial[i] - 0.01 * 3 ** i) < 1e-6);
+        assert.equal(g.styleData.values.color, ref.styleData.values.color);
+        const size = tank.physicsData.values.size * [1.37, 1.32, 1.22][i] * Math.SQRT1_2;
+        assert.ok(Math.abs(g.physicsData.values.size - size) < 1e-6);
+        assert.ok(Math.abs(g.positionData.values.angle - initial[i] - step * [9, 3, 1][i]) < 1e-6);
     });
-    tank.onKill(new Triangle(game, false), tank);
-    const claimed = game.entities.inner.find(e => e?.relationsData?.values.owner === tank && e.physicsData.values.sides === 3);
-    assert.equal(claimed.physicsData.values.size, 55 * Math.SQRT1_2 / 2);
-    assert.equal(claimed.physicsData.values.pushFactor, 0.5);
     tank.setTank(0);
     assert.ok(guards.every(g => !g.hash));
+});
+
+test("Star marks new claims briefly without changing the half-size hitbox or 0.5 push", () => {
+    const { game, tank } = spawn(74);
+    tank.onKill(new Triangle(game, false), tank);
+    const claimed = game.entities.inner.find(e => e?.relationsData?.values.owner === tank && e.physicsData.values.sides === 3);
+    for (let i = 0; i <= 11; i++) {
+        if (i) claimed.tick(++game.tick);
+        assert.equal(!!(claimed.styleData.values.flags & (1 << 10)), i < 10);
+        assert.equal(claimed.physicsData.values.size, 55 * Math.SQRT1_2 / 2);
+        assert.equal(claimed.physicsData.values.pushFactor, 0.5);
+    }
 });
 
 test("every trap barrel and every Blaster fragment uses 1.3x the original radius", () => {

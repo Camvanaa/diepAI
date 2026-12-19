@@ -5,13 +5,15 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     const TANK = 2, ENEMY = 15, POISON = 7, FROST = 19, POISON_GLOW = 20;
     const VISIBLE = 1, DRAW_FIRST = 8, STAR = 16, NO_DAMAGE_FLASH = 128, TRAPEZOID = 1;
     const LEFT_CLICK = 1, DAMAGE = 2, PENETRATION = 3;
+    const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
+    const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
     ColorsHexCode[FROST] = 0xa5f2f3;
     ColorsHexCode[POISON_GLOW] = 0x95ff2e;
 
     class MegaSmasherArmor extends Addon {
         constructor(owner) {
             super(owner);
-            this.createGuard(6, 1.5, 0, 0.1);
+            this.createGuard(6, 1.5, 0, SMASHER_ROTATION);
         }
     }
     class CellArmor extends Addon {
@@ -23,7 +25,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     class TwinSmasherTurrets extends Addon {
         constructor(owner) {
             super(owner);
-            this.createGuard(6, 1.15, 0, 0.1);
+            this.createGuard(6, 1.15, 0, SMASHER_ROTATION);
             for (const [offset, delay, damage] of [[-12, 0, 0.5], [12, 0.25, 0.4]]) {
                 const base = new AutoTurret(owner, { ...AutoTurretMiniDefinition, size: 45, width: 21, offset, delay,
                     reload: 0.5, bullet: { ...AutoTurretMiniDefinition.bullet, health: 0.65, damage, speed: 2.5 } });
@@ -34,10 +36,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     class StarBase extends Addon {
         constructor(owner) {
             super(owner);
-            for (let i = 0; i < 3; i++) {
-                const guard = this.createGuard(5, 1.42 - 0.1 * i, i * Math.PI * 2 / 15, 0.01 * 3 ** i);
-                guard.styleData.values.color = 18; // Black
-                guard.styleData.values.borderWidth = 2;
+            const sizes = [1.37, 1.32, 1.22];
+            for (let i = 0; i < sizes.length; i++) {
+                this.createGuard(5, sizes[i], i * Math.PI * 2 / 15, SMASHER_ROTATION * 3 ** (2 - i));
             }
         }
     }
@@ -405,6 +406,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             position.angle = shape.positionData.values.angle;
             physics.sides = 3;
             physics.size = RING_PADDING * 0.5;
+            // Only the drawing shrinks. Keep the half-size hitbox from the first tick.
+            this.styleData.values.flags |= STAR_CLAIM;
+            this.claimUntil = tank.game.tick + 10;
             physics.flags |= NO_OWN_TEAM_COLLISION | CAN_ESCAPE_ARENA;
             physics.pushFactor = 0.5;
             physics.absorbtionFactor = 1;
@@ -447,6 +451,10 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             if (!this.hash || this.deletionAnimation) return;
             const tank = this.tank;
             if (!claimsTriangles(tank)) return this.destroy();
+            // A triangle entering another player's view later should already be small.
+            if ((this.styleData.values.flags & STAR_CLAIM) && tick >= this.claimUntil) {
+                this.styleData.flags &= ~STAR_CLAIM;
+            }
             const ring = updateRing(tank, tick), index = ring.members.indexOf(this);
             if (index < 0) return this.destroy();
             if (this.relationsData.values.team !== tank.relationsData.values.team) this.relationsData.team = tank.relationsData.values.team;

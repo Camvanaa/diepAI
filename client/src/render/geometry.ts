@@ -174,7 +174,7 @@ function appendAddonPreviewParts(
     parts: PreviewPart[]
 ): void {
     if (!addon) return;
-    const addGuard = (sides: number, scaleRatio: number, angle = 0, color: number = ColorId.Border) => {
+    const addGuard = (sides: number, scaleRatio: number, angle = 0) => {
         parts.push({
             x: 0,
             y: 0,
@@ -184,7 +184,7 @@ function appendAddonPreviewParts(
             width: 0,
             isTrapezoid: false,
             isStar: false,
-            color,
+            color: ColorId.Border,
             above: false,
         });
     };
@@ -219,7 +219,7 @@ function appendAddonPreviewParts(
 
     switch (addon) {
         case "star":
-            for (let i = 0; i < 3; i++) addGuard(5, 1.42 - 0.1 * i, i * Math.PI * 2 / 15, ColorId.Black);
+            [1.37, 1.32, 1.22].forEach((size, i) => addGuard(5, size, i * Math.PI * 2 / 15));
             break;
         case "smasher":
             addGuard(6, 1.15, 1); // preview initialization steps the guard, independent of icon spin

@@ -245,7 +245,7 @@ index 670a529..a67098b 100644
  
          const bulletDefinition = barrel.definition.bullet;
 diff --git a/src/Entity/Tank/TankBody.ts b/src/Entity/Tank/TankBody.ts
-index 284e2ae..ff10da1 100644
+index 284e2ae..0cfe1b6 100644
 --- a/src/Entity/Tank/TankBody.ts
 +++ b/src/Entity/Tank/TankBody.ts
 @@ -38,5 +38,6 @@ import { DevTank } from "../../Const/DevTankDefinitions";
@@ -273,8 +273,8 @@ index 284e2ae..ff10da1 100644
          if (client) {
 -            if (tank.upgradeMessage) client.notify(tank.upgradeMessage, 0x000000, 10000);
 +            if (tank.name === "Landmine") client.notify("Right click to toggle cloak. 20s at +20% speed. Losing over 20% max HP reveals you. Cooldown 30s.", 0x000000, 10000);
-+            else if (tank.name === "Stalker") client.notify("Right click toggles cloak (1.5s fade). Half speed for up to 15s or 3 shots (1.5x damage). On reveal, -25% speed for 8s. Cooldown 30s.", 0x000000, 10000);
-+            else if (tank.name === "Manager") client.notify("F cloaks you in 1.5s. Half speed for up to 15s or 4 new drones. Cooldown 30s. Drones fade in over 2s and move 20% faster for 1s or while you cloak.", 0x000000, 10000);
++            else if (tank.name === "Stalker") client.notify("Right click toggles cloak (1.5s fade). -30% speed for up to 20s or 3 shots (1.5x damage). On reveal, -25% speed for 8s. Cooldown 30s.", 0x000000, 10000);
++            else if (tank.name === "Manager") client.notify("F cloaks you in 1.5s. -30% speed for up to 20s or 6 new drones. Cooldown 30s. Drones fade in over 2s and move 20% faster for 1s or while you cloak.", 0x000000, 10000);
 +            else if (tank.upgradeMessage) client.notify(tank.upgradeMessage, 0x000000, 10000);
              
              if (this.game.enableAchievements) {

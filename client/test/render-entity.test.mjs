@@ -56,6 +56,59 @@ function entityScene(fixture) {
     return { renderer, shape, state };
 }
 
+test('Predator unlock glides to the moving player without a respawn zoom', () => {
+    for (const fps of [30, 60, 120]) {
+        const { shape, renderer, state } = entityScene(readFixture('wasm-flash'));
+        const tank = shape(100, 3, 2, 0, 0, 1, 0, 1);
+        const camera = state.acquireEntity(entityKey(2), 1 << 9, 1, 100);
+        Object.assign(camera, { playerKey: tank.key, tank: 28, cameraFlags: 0, fov: 0.5 });
+        let now = 100;
+        const step = () => renderer.prepareFrame(state, 1920, 1080, now += 1000 / fps, 1 / fps);
+        step();
+        Object.assign(camera, { cameraFlags: 1, cameraX: 1200, cameraY: -900 });
+        for (let i = 0; i < fps; i++) step();
+        assert.ok(renderer.camX > 1190 && renderer.camY < -890);
+        tank.x = 200;
+        tank.y = 100;
+        tank.initInterp(now);
+        camera.cameraFlags = 0;
+        let distance = Math.hypot(renderer.camX - 200, renderer.camY - 100);
+        for (let i = 0; i < fps; i++) {
+            step();
+            const next = Math.hypot(renderer.camX - 200, renderer.camY - 100);
+            assert.ok(next < distance && next > 0);
+            if (i === 0) assert.ok(next > distance * 0.75);
+            assert.equal(renderer.camFov, 0.5);
+            distance = next;
+        }
+        assert.ok(distance < 3);
+        const other = shape(now, 4, 2, -500, 0, 1, 0, 1);
+        camera.playerKey = other.key;
+        step();
+        assert.equal(renderer.camX, -500);
+    }
+});
+
+test('only newly captured Star triangles shrink and they keep their full opacity', () => {
+    const { shape, renderer, state } = entityScene(readFixture('wasm-flash'));
+    const size = 55 * Math.SQRT1_2 / 2;
+    const claim = shape(100, 3, 2, 100, 100, 1, 0, 1 | (1 << 10), { size, sides: 3 });
+    const other = shape(100, 4, 2, 200, 100, 1, 0, 1, { size, sides: 3 });
+    let previous = Infinity;
+    for (let age = 0; age <= 320; age += 40) {
+        renderer.prepareFrame(state, 1920, 1080, 100 + age, 0.04);
+        assert.ok(claim.renderSize < previous);
+        if (!age) assert.equal(claim.renderSize, size * 2);
+        assert.equal(claim.renderOpacity, 1);
+        assert.equal(claim.size, size);
+        assert.equal(other.renderSize, size);
+        previous = claim.renderSize;
+    }
+    assert.equal(previous, size);
+    renderer.prepareFrame(state, 1920, 1080, 550, 0.04);
+    assert.equal(claim.renderSize, size);
+});
+
 test('nearby cloaked Landmine draws only one faint stroke for both guards and the body', () => {
     const { shape, renderer, state } = entityScene(readFixture('wasm-flash'));
     const tank = shape(100, 3, 4, 0, 0, 1, 0, 1 | (1 << 8), { opacity: 0.175 });
