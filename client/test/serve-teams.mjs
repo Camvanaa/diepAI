@@ -3,6 +3,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { packServer } from '../../bot/game/pack-server.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const { outputFiles: [server] } = await build({
@@ -18,7 +19,7 @@ const { outputFiles: [server] } = await build({
     ` },
     bundle: true, write: false, platform: 'node', format: 'cjs', external: ['uWebSockets.js'],
     plugins: [{ name: 'loopback', setup(bundle) {
-        bundle.onResolve({ filter: /^uWebSockets\.js$/ }, ({ importer }) => importer.includes('/diepcustom/')
+        bundle.onResolve({ filter: /^uWebSockets\.js$/ }, ({ importer }) => importer.replaceAll('\\', '/').includes('/diepcustom/')
             ? { path: `${root}bot/src/uws-shim.ts` } : undefined);
     } }],
 });
@@ -28,6 +29,6 @@ process.env.PORT = process.argv.slice(2).find(arg => arg !== '--no-chat') || '18
 process.chdir(`${root}diepcustom`);
 // The CJS bundle resolves the existing upstream native binding, with no changes to its checkout.
 const entry = new URL('../../diepcustom/index.js', import.meta.url);
-new Function('require', '__dirname', 'module', 'exports', server.text)(
+new Function('require', '__dirname', 'module', 'exports', packServer(server.text, { bots: false }))(
     createRequire(entry), `${root}diepcustom`, { exports: {} }, {},
 );

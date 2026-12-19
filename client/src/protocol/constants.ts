@@ -60,6 +60,7 @@ export const enum InputFlags {
     gamepad = 1 << 9,
     switchtank = 1 << 10,
     adblock = 1 << 11,
+    specialAction = 1 << 12,
 }
 
 export const enum ComponentBit {
@@ -92,7 +93,6 @@ export const enum CameraFlags {
     usesCameraCoords = 1 << 0,
     showingDeathStats = 1 << 1,
     gameWaitingStart = 1 << 2,
-    stalkerSlowed = 1 << 3,
 }
 
 export const enum StyleFlags {
@@ -105,6 +105,8 @@ export const enum StyleFlags {
     showsAboveParent = 1 << 6,
     hasNoDmgIndicator = 1 << 7,
     landmineOutline = 1 << 8,
+    stalkerSlowed = 1 << 9,
+    starClaim = 1 << 10,
 }
 
 export const enum PositionFlags {
@@ -156,7 +158,9 @@ export const enum ColorId {
     EnemyTank = 15,
     NecromancerSquare = 16,
     Fallen = 17,
+    Black = 18,
     PoisonGlow = 20,
+    Ember = 21,
 }
 
 export const DEFAULT_COLORS: Record<number, number> = {
@@ -181,6 +185,7 @@ export const DEFAULT_COLORS: Record<number, number> = {
     18: 0x000000,
     19: 0xa5f2f3, // Frost (live tank pack)
     [ColorId.PoisonGlow]: 0x95ff2e,
+    [ColorId.Ember]: 0xff852e,
 };
 
 export interface BulletDef {

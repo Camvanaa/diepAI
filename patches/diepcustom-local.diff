@@ -155,7 +155,7 @@ index 4b74c2d..63958ac 100644
                  // Check if target has a collider
                  if (entity.physicsData.values.sides === 0) continue;
 diff --git a/src/Entity/Tank/Barrel.ts b/src/Entity/Tank/Barrel.ts
-index 62ee18f..82a86e8 100644
+index 62ee18f..6e1461a 100644
 --- a/src/Entity/Tank/Barrel.ts
 +++ b/src/Entity/Tank/Barrel.ts
 @@ -167,5 +167,6 @@ export default class Barrel extends ObjectEntity {
@@ -166,6 +166,12 @@ index 62ee18f..82a86e8 100644
 +                projectile = new Bullet(this, this.tank, tankDefinition, angle, damageScale);
  
                  if (tankDefinition && (tankDefinition.id === Tank.ArenaCloser || tankDefinition.id === DevTank.Squirrel)) projectile.positionData.flags |= PositionFlags.canMoveThroughWalls;
+@@ -177,4 +178,5 @@ export default class Barrel extends ObjectEntity {
+             case "drone":
+                 projectile = new Drone(this, this.tank, tankDefinition, angle);
++                if (TankBody.isTank(this.tank)) this.tank.cloak.spawnDrone();
+                 break;
+             case "necrodrone":
 diff --git a/src/Entity/Tank/Projectile/Bullet.ts b/src/Entity/Tank/Projectile/Bullet.ts
 index 463ac30..b9c5d09 100644
 --- a/src/Entity/Tank/Projectile/Bullet.ts
@@ -184,8 +190,62 @@ index 463ac30..b9c5d09 100644
 +        this.damagePerTick = (7 + bulletDamage * 3) * bulletDefinition.damage * damageScale;
          this.minDamageMultiplier = 0.25;
          this.maxDamageMultiplier = 1;
+diff --git a/src/Entity/Tank/Projectile/Drone.ts b/src/Entity/Tank/Projectile/Drone.ts
+index 909fb5e..f82ea43 100644
+--- a/src/Entity/Tank/Projectile/Drone.ts
++++ b/src/Entity/Tank/Projectile/Drone.ts
+@@ -24,5 +24,6 @@ import { TankDefinition } from "../../../Const/TankDefinitions";
+ import { Entity } from "../../../Native/Entity";
+ import { AI, AIState } from "../../AI";
+-import { BarrelBase } from "../TankBody";
++import TankBody, { BarrelBase } from "../TankBody";
++import { tps } from "../../../config";
+ 
+ /**
+@@ -41,4 +42,5 @@ export default class Drone extends Bullet {
+     /** Cached prop of the definition. */
+     protected canControlDrones: boolean;
++    private manager?: { owner: TankBody, speed: number, accel: number };
+     
+     /** Percent of accel applied when dying. */
+@@ -73,4 +75,8 @@ export default class Drone extends Bullet {
+ 
+         this.baseSpeed /= 3;
++        if (tankDefinition?.name === "Manager" && TankBody.isTank(tank)) {
++            this.manager = { owner: tank, speed: this.baseSpeed, accel: this.baseAccel };
++            this.updateManagerDrone(0);
++        }
+ 
+         barrel.droneCount += 1;
+@@ -94,5 +100,16 @@ export default class Drone extends Bullet {
+     }
+ 
++    private updateManagerDrone(age: number) {
++        if (!this.manager || this.deletionAnimation) return;
++        const { owner, speed, accel } = this.manager;
++        this.styleData.opacity = Math.min(1, age / (2 * tps));
++        // Always scale from launch stats so overlapping bonuses never compound.
++        const factor = age < tps || owner.cloak.active ? 1.2 : 1;
++        this.baseSpeed = speed * factor;
++        this.baseAccel = this.ai.movementSpeed = this.ai.aimSpeed = accel * factor;
++    }
++
+     public tick(tick: number) {
++        this.updateManagerDrone(tick - this.spawnTick);
+         const usingAI = !this.canControlDrones || this.tank.inputs.deleted || (!this.tank.inputs.attemptingShot() && !this.tank.inputs.attemptingRepel());
+         const inputs = !usingAI ? this.tank.inputs : this.ai.inputs;
+diff --git a/src/Entity/Tank/Projectile/Trap.ts b/src/Entity/Tank/Projectile/Trap.ts
+index 670a529..a67098b 100644
+--- a/src/Entity/Tank/Projectile/Trap.ts
++++ b/src/Entity/Tank/Projectile/Trap.ts
+@@ -35,4 +35,5 @@ export default class Trap extends Bullet {
+     public constructor(barrel: Barrel, tank: BarrelBase, tankDefinition: TankDefinition | null, shootAngle: number) {
+         super(barrel, tank, tankDefinition, shootAngle);
++        this.physicsData.values.size *= 1.3;
+ 
+         const bulletDefinition = barrel.definition.bullet;
 diff --git a/src/Entity/Tank/TankBody.ts b/src/Entity/Tank/TankBody.ts
-index 284e2ae..94790a2 100644
+index 284e2ae..0cfe1b6 100644
 --- a/src/Entity/Tank/TankBody.ts
 +++ b/src/Entity/Tank/TankBody.ts
 @@ -38,5 +38,6 @@ import { DevTank } from "../../Const/DevTankDefinitions";
@@ -193,7 +253,7 @@ index 284e2ae..94790a2 100644
  import { ArenaState } from "../../Native/Arena";
 -import { AccessLevel, maxPlayerLevel } from "../../config";
 +import { AccessLevel, maxPlayerLevel, tps } from "../../config";
-+import { ActiveCloak } from "../../../../shared/cloak";
++import { ActiveCloak, SPECIAL_ACTION, STALKER_SLOWED } from "../../../../shared/cloak";
  
  /**
 @@ -75,4 +76,5 @@ export default class TankBody extends LivingEntity implements BarrelBase {
@@ -208,16 +268,17 @@ index 284e2ae..94790a2 100644
 +        this.cloak.end(false);
          this.definition = tank;
          if (!Entity.exists(camera)) throw new Error("No camera");
-@@ -187,5 +190,7 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+@@ -187,5 +190,8 @@ export default class TankBody extends LivingEntity implements BarrelBase {
          const client = camera.getClient();
          if (client) {
 -            if (tank.upgradeMessage) client.notify(tank.upgradeMessage, 0x000000, 10000);
-+            if (tank.name === "Landmine") client.notify("Hold right click to cloak for up to 20s (+20% speed). Cooldown 30s.", 0x000000, 10000);
-+            else if (tank.name === "Stalker") client.notify("Hold right click to cloak for 30s or 3 shots (1.5x damage). Revealing slows you by 25% for 8s. Cooldown 30s.", 0x000000, 10000);
++            if (tank.name === "Landmine") client.notify("Right click to toggle cloak. 20s at +20% speed. Losing over 20% max HP reveals you. Cooldown 30s.", 0x000000, 10000);
++            else if (tank.name === "Stalker") client.notify("Right click toggles cloak (1.5s fade). -30% speed for up to 20s or 3 shots (1.5x damage). On reveal, -25% speed for 8s. Cooldown 30s.", 0x000000, 10000);
++            else if (tank.name === "Manager") client.notify("F cloaks you in 1.5s. -30% speed for up to 20s or 6 new drones. Cooldown 30s. Drones fade in over 2s and move 20% faster for 1s or while you cloak.", 0x000000, 10000);
 +            else if (tank.upgradeMessage) client.notify(tank.upgradeMessage, 0x000000, 10000);
              
              if (this.game.enableAchievements) {
-@@ -266,5 +271,7 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+@@ -266,5 +272,7 @@ export default class TankBody extends LivingEntity implements BarrelBase {
      /** See LivingEntity.receiveDamage */
      public receiveDamage(source: LivingEntity, amount: number): void {
 -        if (amount > 0 && this.damageReduction !== 0) {
@@ -226,20 +287,23 @@ index 284e2ae..94790a2 100644
 +        } else if (amount > 0 && this.damageReduction !== 0) {
              if (this.game.tick !== this.lastDamageTick && this.styleData.values.opacity < 1) {
                  this.styleData.opacity += visibilityRateDamage;
-@@ -298,5 +305,5 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+@@ -297,6 +305,8 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+ 
          // Movement speed
++        if (this.cloak.slowed) this.styleData.flags |= STALKER_SLOWED;
++        else this.styleData.flags &= ~STALKER_SLOWED;
          this.cameraEntity.cameraData.movementSpeed =
 -        this.definition.speed * 2.55 * Math.pow(1.07, this.cameraEntity.cameraData.values.statLevels.values[Stat.MovementSpeed]) / Math.pow(1.015, this.cameraEntity.cameraData.values.level - 1);
 +        this.definition.speed * this.cloak.speed * 2.55 * Math.pow(1.07, this.cameraEntity.cameraData.values.statLevels.values[Stat.MovementSpeed]) / Math.pow(1.015, this.cameraEntity.cameraData.values.level - 1);
  
          for (const barrel of this.barrels) barrel.calculateStatData();
-@@ -314,4 +321,5 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+@@ -314,4 +324,5 @@ export default class TankBody extends LivingEntity implements BarrelBase {
      /** Destroys the tank body. Extends LivivingEntity.destroy(animate); */
      public destroy(animate=true) {
 +        this.cloak.end(false);
          // Stats etc
          if (!animate && Entity.exists(this.cameraEntity)) {
-@@ -344,5 +352,11 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+@@ -344,5 +355,12 @@ export default class TankBody extends LivingEntity implements BarrelBase {
          }
  
 -        if (this.deletionAnimation || this.inputs.deleted) this.regenPerTick = 0;
@@ -248,11 +312,12 @@ index 284e2ae..94790a2 100644
 +            this.cloak.end(false);
 +            this.regenPerTick = 0;
 +        } else if (this.cloak.enabled) {
-+            this.cloak.update(!!(this.inputs.flags & InputFlags.rightclick));
++            const trigger = this.definition.name === "Manager" ? SPECIAL_ACTION : InputFlags.rightclick;
++            this.cloak.update(!!(this.inputs.flags & trigger));
 +        }
  
          super.tick(tick);
-@@ -375,5 +389,5 @@ export default class TankBody extends LivingEntity implements BarrelBase {
+@@ -375,5 +393,5 @@ export default class TankBody extends LivingEntity implements BarrelBase {
          } else if (this.cameraEntity.cameraData.values.flags & CameraFlags.usesCameraCoords) this.cameraEntity.cameraData.flags ^= CameraFlags.usesCameraCoords;
  
 -        if (this.definition.flags.invisibility) {
@@ -260,13 +325,13 @@ index 284e2ae..94790a2 100644
              if (this.inputs.flags & InputFlags.leftclick) this.styleData.opacity += this.definition.visibilityRateShooting;
  
 diff --git a/src/Native/Camera.ts b/src/Native/Camera.ts
-index bf209a6..2a3098e 100644
+index bf209a6..bc2d428 100644
 --- a/src/Native/Camera.ts
 +++ b/src/Native/Camera.ts
 @@ -32,4 +32,5 @@ import { removeFast } from "../util";
  import { compileCreation, compileUpdate } from "./UpcreateCompiler";
  import { maxPlayerLevel } from "../config";
-+import { LANDMINE_OUTLINE, STALKER_SLOWED, opacityFor } from "../../../shared/cloak";
++import { LANDMINE_OUTLINE, opacityFor } from "../../../shared/cloak";
  
  /**
 @@ -298,5 +299,5 @@ export default class ClientCamera extends CameraEntity {
@@ -284,17 +349,6 @@ index bf209a6..2a3098e 100644
 +                // The observer can move even when the cloaked tank is stationary.
                  updates.push(entity);
              }
-@@ -413,5 +415,9 @@ export default class ClientCamera extends CameraEntity {
-         super.tick(tick);
- 
--        if (!Entity.exists(this.cameraData.values.player)) {
-+        const player = this.cameraData.values.player;
-+        if (TankBody.isTank(player) && player.cloak.slowed) this.cameraData.flags |= STALKER_SLOWED;
-+        else this.cameraData.flags &= ~STALKER_SLOWED;
-+
-+        if (!Entity.exists(player)) {
-             if (Entity.exists(this.spectatee)) {
-                 const pos = this.spectatee.rootParent.positionData.values;
 diff --git a/src/Native/UpcreateCompiler.ts b/src/Native/UpcreateCompiler.ts
 index 99b6c5e..a3c5d6d 100644
 --- a/src/Native/UpcreateCompiler.ts

@@ -218,6 +218,9 @@ function appendAddonPreviewParts(
     };
 
     switch (addon) {
+        case "star":
+            for (let i = 0; i < 3; i++) addGuard(5, 1.37, i * Math.PI * 2 / 15);
+            break;
         case "smasher":
             addGuard(6, 1.15, 1); // preview initialization steps the guard, independent of icon spin
             break;

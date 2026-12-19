@@ -21,7 +21,7 @@ module.exports = function makeLiveTankTable(base) {
         };
     };
 
-    add(56, "Mega Smasher", [], { fieldFactor: 0.9, absorbtionFactor: 0.1, speed: 1.2, maxHealth: 180, postAddon: "megasmasher" },
+    add(56, "Mega Smasher", [], { fieldFactor: 0.9, absorbtionFactor: 0.1, speed: 1.1, maxHealth: 180, postAddon: "megasmasher" },
         { 0: 10, 1: 0, 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
     add(57, "Auto Tri-Angle", [
         barrel({ recoil: 0.2 }),
@@ -33,34 +33,40 @@ module.exports = function makeLiveTankTable(base) {
         barrel({ angle: PI, size: 65, reload: 1.5, recoil: 1.1, addon: "trapLauncher" }, { type: "trap", sizeRatio: 0.8, health: 2, speed: 2, lifeLength: 4 }),
     ], { fieldFactor: 0.9 });
     add(59, "Falcon", [
-        barrel({ size: 120, reload: 2, recoil: 0.1 }, { health: 1.1, speed: 1.4 }),
+        barrel({ size: 120, reload: 2, recoil: 0.1, fireInput: 1 << 7 }, { health: 1.1, speed: 1.4 }),
         ...[3.665191429188092, 2.6179938779914944].map(angle => barrel({ angle, size: 80, delay: 0.5, recoil: 2 }, { damage: 0.2, lifeLength: 0.5 })),
         barrel({ angle: PI, size: 85, delay: 0.25 }, { damage: 0.2, lifeLength: 0.5 }),
-    ], { fieldFactor: 0.8, postAddon: "pronounced" });
+    ], { fieldFactor: 0.8, postAddon: "pronounced",
+        upgradeMessage: "Right click fires the sniper. Left click or E fires the rear guns." });
     add(60, "Machine Gun II", [barrel({ size: 115, reload: 0.38, isTrapezoid: true }, { damage: 0.7, scatterRate: 3 })],
         { levelRequirement: 30, upgrades: [61, 69] });
-    const flame = { type: "flame", health: 50, damage: 0.25 };
+    const flame = {
+        type: "flame", health: 50, damage: 0.25, rangeFactor: 1.5, endDamageRatio: 0.25,
+        // Keep fractional ticks so half-second pulses alternate between 13 and 12 ticks.
+        burnDamage: 0.2, burnInterval: 0.5 * 25, burnDuration: 0.5 * 25, burnPerReload: 0.75 * 25,
+    };
     add(61, "Flame Thrower", [
         barrel({ size: 110, width: 40, reload: 0.8, recoil: 0.25 }, flame),
         barrel({ size: 75, width: 24, reload: 0.25, recoil: 0.25, isTrapezoid: true, trapezoidDirection: PI }, flame),
-    ], {}, { 2: ["Flame Damage", 7], 3: ["Flame Penetration", 0], 4: ["Flame Speed", 7] });
+    ], { upgradeMessage: "Flames deal less damage at range. Burn lasts 0.5s + 0.75s per Reload point and refreshes on hit." },
+    { 2: ["Flame Damage", 7], 3: ["Flame Penetration", 0], 4: ["Flame Speed", 7] });
     add(62, "Barricade", [0, 0.3, 0.6].map((delay, i) =>
         barrel({ size: 100 - i * 20, width: 40, delay, reload: 1.5, recoil: 0.2, addon: "trapLauncher" },
             { type: "trap", sizeRatio: 0.8, health: 1.25, speed: 3.5, lifeLength: 3 })), { fieldFactor: 0.85 });
     const rocketDrone = { type: "rocketdrone", health: 4.5, damage: 0.72, speed: 0.15, absorbtionFactor: 0.1 };
     add(63, "Tyrant", [
         ...[-PI / 2, PI / 2].flatMap((angle, i) => [
-            barrel({ angle, size: 70, reload: 20, isTrapezoid: true, droneCount: 1, canControlDrones: false }, rocketDrone),
-            barrel({ angle, size: 60, width: 31, reload: i ? 4 : 7, isTrapezoid: true, trapezoidDirection: PI, droneCount: 0, canControlDrones: false },
+            barrel({ angle, size: 70, reload: 20, isTrapezoid: true, droneCount: 1, canControlDrones: false, fireInput: 1 << 12 }, rocketDrone),
+            barrel({ angle, size: 60, width: 31, reload: i ? 4 : 7, isTrapezoid: true, trapezoidDirection: PI, droneCount: 0, canControlDrones: false, fireInput: 1 << 12 },
                 { ...rocketDrone, health: i ? 4 : 4.5, damage: 0.7, speed: 0.3 }),
         ]),
         ...[PI, 0].map(angle => barrel({ angle, size: 70, reload: 0.75, isTrapezoid: true, droneCount: 12, canControlDrones: true },
             { type: "drone", sizeRatio: 0.6, health: 1.25, damage: 0.2, speed: 0.8, lifeLength: -1 })),
-    ], { upgradeMessage: "Use your left mouse button to control the drones", fieldFactor: 0.9 },
+    ], { upgradeMessage: "Press F to launch rocket drones. Left click controls normal drones.", fieldFactor: 0.9 },
     { 2: ["Drone Damage", 7], 3: ["Drone Health", 7], 4: ["Drone Speed", 7] });
     add(64, "Cell", [barrel({ size: 0, width: 96.6, reload: 30, droneCount: 1, canControlDrones: false },
         { type: "split", splitParams: { maxSplitCount: 2, splitBulletCount: 2, splitAngle: 0.52359877, sizeRatio: 0.75 }, speed: 0.5, lifeLength: -1 })],
-    { upgradeMessage: "Left click to launch a splitting cell", fieldFactor: 0.9, speed: 1.225, maxHealth: 120, postAddon: "cell" },
+    { upgradeMessage: "Left click to launch a splitting cell", fieldFactor: 0.9, maxHealth: 120, postAddon: "cell" },
     { 0: 10, 1: ["Division Rate", 10], 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
     add(65, "Pounder", [barrel({ width: 57, reload: 2, recoil: 8 }, { health: 1.25, damage: 1.25, speed: 0.7, absorbtionFactor: 0.1 })],
         { upgrades: [10] });
@@ -96,12 +102,12 @@ module.exports = function makeLiveTankTable(base) {
     add(73, "Glacier", [barrel({ size: 130, width: 30, reload: 2 }, ice), barrel({ size: 120, delay: 0.15, reload: 2 }, ice),
         ornament(100, { width: 24, color: 19 }),
     ], { fieldFactor: 0.8 });
-    // Local design (not in the snapshot): a plain body whose claimed triangles orbit it,
-    // see tank-mechanics.cjs. Reload sets the triangle limit (1 + points).
-    add(74, "Triassassin", [], {
-        fieldFactor: 0.9, flags: { ...base[0].flags, canClaimTriangles: true },
-        upgradeMessage: "Kill triangles to claim them. Left click widens their orbit, right click tightens it",
-    }, { 0: 10, 1: 7, 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
+    // Star's ring capacity scales with Health Regen. It has no barrels to reload.
+    add(74, "Star", [], {
+        baseSizeOverride: 50 * 0.85, speed: 1, absorbtionFactor: 0.8,
+        fieldFactor: 0.9, preAddon: "star", flags: { ...base[0].flags, canClaimTriangles: true },
+        upgradeMessage: "Claim 1 triangle plus 1 per Health Regen point. Left click widens the orbit, right click tightens it.",
+    }, { 0: 10, 1: 0, 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
 
     // Store the Sandbox edges separately. The shared catalog defaults to the
     // original upgrade tree, without changing the count used by the protocol.
@@ -124,10 +130,25 @@ module.exports = function makeLiveTankTable(base) {
     link(31, [62]);
     link(36, [56, 64, 74]);
 
+    for (const id of [21, 22, 28]) {
+        const speed = id === 28 ? 1.65 : 1.6;
+        live[id] = { ...base[id], barrels: base[id].barrels.map(b => ({ ...b, bullet: { ...b.bullet, speed } })) };
+    }
+    live[28].postAddon = "predator";
+    live[28].upgradeMessage = "Right click toggles the scope. Press F to switch between burst and stacked fire.";
+    const overlordSpeed = live[12].barrels.find(b => b.bullet.type === "drone").bullet.speed;
+    live[25] = { ...base[25], barrels: base[25].barrels.map(b => b.bullet.type === "drone"
+        ? { ...b, bullet: { ...b.bullet, speed: overlordSpeed } } : b) };
+    live[26] = { ...base[26], barrels: base[26].barrels.map(b => ({ ...b, droneCount: 6 })) };
     live[33] = { ...base[33], maxHealth: 72, barrels: base[33].barrels.map(b => b.bullet.type === "drone"
-        ? { ...b, droneCount: 2, canControlDrones: true, bullet: { ...b.bullet, damage: 0.72, health: 2 } } : b) };
-    live[50] = { ...base[50], maxHealth: 120, speed: 1.325, postAddon: "autotwinsmasher",
+        ? { ...b, droneCount: 4, canControlDrones: b.angle < PI,
+            bullet: { ...b.bullet, speed: overlordSpeed, damage: 0.72, health: 2 } } : b) };
+    live[50] = { ...base[50], maxHealth: 120, postAddon: "autotwinsmasher",
         stats: base[50].stats.map((s, i) => i === 1 || i === 4 ? { ...s, max: 0 } : s) };
+    // Landmine, Auto Smasher, Spike and Cell take 80% of normal knockback.
+    for (const id of [38, 50, 51, 64]) {
+        live[id] = { ...live[id], speed: id === 51 ? 1.2 : 1.15, absorbtionFactor: 0.8 };
+    }
     return {
         catalog: live,
         standard: live.slice(0, base.length),

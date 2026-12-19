@@ -59,7 +59,7 @@ assert.equal(rooms.includes("spec"), site === "sh", "Spec room setting preserved
 const tanks = await (await get("/api/tanks")).json();
 assert.equal(tanks.filter(Boolean).length, 73);
 assert.deepEqual(tanks.filter(tank => tank?.sandboxOnly).map(tank => tank.id), Array.from({ length: 19 }, (_, i) => 56 + i));
-assert.equal(tanks[74].name, "Triassassin");
+assert.equal(tanks[74].name, "Star");
 assert.equal(tanks[74].flags.canClaimTriangles, true);
 assert.deepEqual(tanks[36].upgrades, [38, 50, 51]);
 assert.deepEqual(tanks[36].sandboxUpgrades, [38, 50, 51, 56, 64, 74]);
@@ -83,7 +83,7 @@ for (const room of ["duel1", "duel2", "duel3"]) {
         client.command("bot_me", "models");
         const expected = `可用驾驶模型：default, ${site === "sh" ? "latest, " : ""}${LIBRARY.join(", ")}。自己：手动`;
         await client.wait(() => client.lines.includes(expected), "unchanged model library");
-        client.command("bot_me", "triassassin");
+        client.command("bot_me", "star");
         await client.wait(() => client.lines.some(line => line.includes("only available in Sandbox")), "Sandbox-only restriction");
     } finally {
         client.ws.close();
@@ -98,4 +98,4 @@ if (frontend) {
     assert(app.includes("drawMinimapView") && app.includes("drawLandmineOutline"), "integrated client missing");
     for (const path of ["/mix/", "/static/", "/mix/config.js", "/loader.js"]) await get(path, frontend);
 }
-console.log(`PASS ${site}: 73 tanks, Sandbox-only Triassassin, NGs1 default (${defaults} rooms), unchanged model library${site === "sh" ? ", chat/Spec preserved" : ""}${frontend ? ", Native/mix/WASM HTTP checks" : ""}`);
+console.log(`PASS ${site}: 73 tanks, Sandbox-only Star, NGs1 default (${defaults} rooms), unchanged model library${site === "sh" ? ", chat/Spec preserved" : ""}${frontend ? ", Native/mix/WASM HTTP checks" : ""}`);

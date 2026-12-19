@@ -1,24 +1,38 @@
 import type TankBody from "../diepcustom/src/Entity/Tank/TankBody";
+import { AIState } from "../diepcustom/src/Entity/AI";
 import type ObjectEntity from "../diepcustom/src/Entity/Object";
 import type { Entity } from "../diepcustom/src/Native/Entity";
 
 // An additional bit in the existing style varint. Older clients still get
 // the distance-dependent opacity, even if they don't draw the outline.
 export const LANDMINE_OUTLINE = 1 << 8;
-// Camera flag sent only to the driver while the post-cloak slow applies.
-export const STALKER_SLOWED = 1 << 3;
+export const STALKER_SLOWED = 1 << 9;
 const DETECTION_RADIUS = 600;
-const FADE_SECONDS = 2;
+const LANDMINE_FADE_SECONDS = 2;
+const CLOAK_FADE_SECONDS = 1.5;
+const CLOAK_SECONDS = 20;
 const COOLDOWN_SECONDS = 30;
 const STALKER_SHOTS = 3;
 const STALKER_DAMAGE = 1.5;
 const STALKER_SLOW_PERCENT = 25;
 const STALKER_SLOW_SECONDS = 8;
+const MANAGER_DRONES = 6;
+export const SPECIAL_ACTION = 1 << 12;
 
-/** The same visibility test for a camera, a bot observation and automatic targeting. */
+/** Cameras and bot observations can still see the fade and a nearby Landmine outline. */
 export function opacityFor(target: ObjectEntity, viewer: Entity | null): number {
     const style = target.styleData.values;
-    if (target === viewer && style.opacity === 0 && (target as TankBody).cloak?.active) return 0.25;
+    // Interpolate to the driver's minimum opacity without flashing at either end.
+    if (viewer && style.opacity < 1) {
+        const tank = viewer as TankBody;
+        if (target === viewer && tank.cloak?.active) {
+            if (tank.definition.name !== "Landmine") return 0.25 + 0.75 * style.opacity;
+            if (style.opacity === 0) return 0.25;
+        }
+        if (target.relationsData.values.owner === viewer && tank.definition?.name === "Manager") {
+            return 0.25 + 0.75 * style.opacity;
+        }
+    }
     if (!(style.flags & LANDMINE_OUTLINE)) return style.opacity;
     if (!viewer?.positionData || !viewer.hash || !("isPhysical" in viewer && viewer.isPhysical) ||
         (viewer.healthData && viewer.healthData.values.health <= 0) ||
@@ -27,9 +41,9 @@ export function opacityFor(target: ObjectEntity, viewer: Entity | null): number 
     return 0.35 * Math.max(0, 1 - Math.hypot(a.x - b.x, a.y - b.y) / DETECTION_RADIUS);
 }
 
-/** Keep the original auto-targeting rules for everything except fully cloaked tanks. */
-export function hiddenFromAutoAim(target: ObjectEntity, viewer: ObjectEntity): boolean {
-    return target.styleData.values.opacity === 0 && !!(target as TankBody).cloak?.active && opacityFor(target, viewer) === 0;
+/** Automatic weapons lose the lock at activation, even while the tank is fading. */
+export function hiddenFromAutoAim(target: ObjectEntity, _viewer: ObjectEntity): boolean {
+    return !!(target as TankBody).cloak?.active;
 }
 
 /** One cooldown per body, including when changing classes in Sandbox. */
@@ -46,14 +60,14 @@ export class ActiveCloak {
 
     get enabled(): boolean {
         const name = this.tank.definition.name;
-        return name === "Landmine" || name === "Stalker";
+        return name === "Landmine" || name === "Stalker" || name === "Manager";
     }
     get active(): boolean { return this.started >= 0; }
     get slowed(): boolean {
         return this.tank.definition.name === "Stalker" && this.tank.game.tick < this.slowedUntil;
     }
     get speed(): number {
-        if (this.active && this.tank.definition.name === "Landmine") return 1.2;
+        if (this.active) return this.tank.definition.name === "Landmine" ? 1.2 : 0.7;
         if (this.slowed) return 1 - STALKER_SLOW_PERCENT / 100;
         return 1;
     }
@@ -71,6 +85,12 @@ export class ActiveCloak {
         return STALKER_DAMAGE;
     }
 
+    /** Count successful launches only, including replacements after reaching the cap. */
+    spawnDrone(): void {
+        if (!this.active || this.tank.definition.name !== "Manager") return;
+        if (++this.shots === MANAGER_DRONES) this.end();
+    }
+
     /** Class changes, destruction and disconnects cancel the cloak without a gameplay reveal. */
     end(revealed = true): void {
         if (!this.active) return;
@@ -81,7 +101,7 @@ export class ActiveCloak {
         tank.styleData.opacity = 1;
         const slow = revealed && tank.definition.name === "Stalker";
         if (slow) this.slowedUntil = tank.game.tick + STALKER_SLOW_SECONDS * this.tps;
-        if (slow || tank.definition.name === "Landmine") tank.calculateStatData();
+        tank.calculateStatData();
         if (revealed && !tank.inputs.deleted && tank.healthData.values.health > 0) {
             const penalty = slow ? ` -${STALKER_SLOW_PERCENT}% speed for ${STALKER_SLOW_SECONDS}s.` : "";
             tank.cameraEntity.getClient()?.notify(`Cloak ended.${penalty} Ready in ${COOLDOWN_SECONDS}s.`, 0x000000, 2000, "cloak");
@@ -92,14 +112,15 @@ export class ActiveCloak {
         const tank = this.tank;
         const tick = tank.game.tick;
         const landmine = tank.definition.name === "Landmine";
+        const manager = tank.definition.name === "Manager";
         if (this.slowedUntil && tick >= this.slowedUntil) {
             this.slowedUntil = 0;
             if (!landmine) tank.calculateStatData();
         }
-        const duration = (landmine ? 20 : 30) * this.tps;
+        const duration = CLOAK_SECONDS * this.tps;
         const pressed = held && !this.held;
         this.held = held;
-        if (this.active && (!held || tick - this.started >= duration)) {
+        if (this.active && (tick - this.started >= duration || (pressed && !manager))) {
             this.end();
             return;
         }
@@ -113,17 +134,28 @@ export class ActiveCloak {
             }
             if (this.readyAt) {
                 this.readyAt = 0;
-                if (!held) tank.cameraEntity.getClient()?.notify("Cloak ready.", 0x000000, 1500, "cloak");
+                if (!pressed) tank.cameraEntity.getClient()?.notify("Cloak ready.", 0x000000, 1500, "cloak");
             }
-            if (!held) return;
+            if (!pressed) return;
             this.started = tick;
+            // Weapons tick before the next AI scan. Clear queued fire and steering
+            // now so a later weapon in this same tick cannot follow a stale lock.
+            for (const ai of tank.game.entities.AIs) {
+                if (ai.target !== tank || ai.state === AIState.possessed) continue;
+                ai.target = null;
+                ai.state = AIState.idle;
+                ai.inputs.flags = 0;
+                ai.inputs.movement.set({ x: 0, y: 0 });
+            }
             this.shots = 0;
             this.damage = 0;
-            this.damageLimit = tank.healthData.values.maxHealth / 10;
-            if (landmine) tank.calculateStatData();
+            this.damageLimit = tank.healthData.values.maxHealth / 5;
+            tank.calculateStatData();
         }
         const elapsed = tick - this.started;
-        tank.styleData.opacity = Math.max(0, 1 - elapsed / (FADE_SECONDS * this.tps));
+        // At 25 Hz the last tick within 1.5 seconds is tick 37.
+        const fadeTicks = Math.floor((landmine ? LANDMINE_FADE_SECONDS : CLOAK_FADE_SECONDS) * this.tps);
+        tank.styleData.opacity = Math.max(0, 1 - elapsed / fadeTicks);
         if (landmine && tank.styleData.values.opacity === 0) tank.styleData.flags |= LANDMINE_OUTLINE;
     }
 }

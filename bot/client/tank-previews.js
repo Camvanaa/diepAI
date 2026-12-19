@@ -13,6 +13,14 @@
 
     // Preview geometry from Camvanaa/diepcustom @ 8c554ab.
     Object.assign(CUSTOM_ADDONS, {
+        star: entity => {
+            if (!(entity instanceof $Entity)) return;
+            for (let i = 0; i < 3; i++) {
+                const guard = addGuard(entity, 1.37 * Math.SQRT1_2);
+                guard.physicsData.sides = 5;
+                guard.positionData.angle = i * Math.PI * 2 / 15;
+            }
+        },
         megasmasher: entity => {
             if (!(entity instanceof $Entity)) return;
             addGuard(entity, 1.1).physicsData.width = entity.physicsData.width * 0.3;
@@ -34,7 +42,7 @@
                 barrel.defaults();
                 barrel.physicsData.size = 45;
                 barrel.physicsData.sides = 2;
-                barrel.physicsData.width = 25;
+                barrel.physicsData.width = 21;
                 barrel.positionData.y = offset;
                 barrel.positionData.x = 22.5;
                 barrel.styleData.color = 1;

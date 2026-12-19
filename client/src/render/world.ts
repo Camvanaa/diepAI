@@ -19,6 +19,9 @@ import { TextCache } from "./textCache";
 const GRID_STEP = 50; // Exact WASM grid tile size in world units (Func 980 op 7815)
 const FRAME_MS_60 = 1000.0 / 60.0; // Exact WASM smoothing base (16.666666666666668)
 const PI2 = Math.PI * 2;
+const PREDATOR_ID = 28;
+const STAR_SHRINK_MS = 320;
+const TRIANGLE_SIZE = 55 * Math.SQRT1_2;
 const f32 = Math.fround;
 
 function clamp01(v: number): number {
@@ -99,7 +102,6 @@ export class WorldRenderer {
     public uiScale = 1.0;
     private camInitialized = false;
     private cameraPlayerKey = 0;
-    private slowedPlayerKey = 0;
     private leaderInitialized = false;
     private smoothLeaderX = 0;
     private smoothLeaderY = 0;
@@ -157,7 +159,6 @@ export class WorldRenderer {
     public resetCamera(): void {
         this.camInitialized = false;
         this.cameraPlayerKey = 0;
-        this.slowedPlayerKey = 0;
         this.camX = this.camY = 0;
         this.arenaEdges.left = this.arenaEdges.top = this.arenaEdges.right = this.arenaEdges.bottom = 0;
         this.gridBlend = 0;
@@ -200,9 +201,13 @@ export class WorldRenderer {
         ent.renderBorderWidth = pose.borderWidth;
         ent.overlayOpacity = clamp01(Math.fround(lop));
 
-        // Exact WASM Func 200 ops 386..401: 40ms spawn pop-in opacity ramp
         const ageMs = now - ent.createdAtMs;
-        if (ageMs >= 0 && ageMs < 40.0) {
+        if (ent.styleFlags & StyleFlags.starClaim) {
+            // The captured triangle replaces a full-size shape without a spawn flash.
+            const t = clamp01(ageMs / STAR_SHRINK_MS);
+            ent.renderSize += (TRIANGLE_SIZE - pose.size) * (1 - t * t * (3 - 2 * t));
+        } else if (ageMs >= 0 && ageMs < 40.0) {
+            // Normal 40ms spawn pop-in opacity ramp.
             lop *= ageMs / 40.0;
         }
         ent.renderOpacity = clamp01(Math.fround(lop));
@@ -330,7 +335,6 @@ export class WorldRenderer {
         const cam = state.camera;
         const player = state.getPlayer();
         const selfPlayerKey = cam ? cam.playerKey : 0;
-        this.slowedPlayerKey = cam && (cam.cameraFlags & CameraFlags.stalkerSlowed) ? selfPlayerKey : 0;
 
         const usePredPos =
             inputCtx !== undefined &&
@@ -358,8 +362,11 @@ export class WorldRenderer {
             const useCoords = player === null || (cam.cameraFlags & CameraFlags.usesCameraCoords) !== 0;
             const targetX = useCoords ? cam.cameraX : playerPosX;
             const targetY = useCoords ? cam.cameraY : playerPosY;
-            const playerKey = useCoords ? 0 : selfPlayerKey;
-            const acquired = playerKey !== 0 && playerKey !== this.cameraPlayerKey;
+            // Keep the same player while scoped so unlocking follows the normal
+            // camera smoothing curve and skips the respawn position and FOV jump.
+            const scoped = useCoords && player !== null && cam.tank === PREDATOR_ID;
+            const playerKey = useCoords && !scoped ? 0 : selfPlayerKey;
+            const acquired = !useCoords && playerKey !== 0 && playerKey !== this.cameraPlayerKey;
 
             if (acquired) {
                 this.camX = targetX;
@@ -722,7 +729,7 @@ export class WorldRenderer {
         }
 
         if ((e.styleFlags & StyleFlags.isVisible) !== 0 && e.sides > 0) {
-            const entry = this.palette.get(e.color, e.key === this.slowedPlayerKey);
+            const entry = this.palette.get(e.color, !!(e.styleFlags & StyleFlags.stalkerSlowed));
             const softStroke = this.config.strokeSoftColor;
             let fill = entry.fill;
             let stroke = softStroke ? entry.stroke : this.palette.solidStrokeColor;

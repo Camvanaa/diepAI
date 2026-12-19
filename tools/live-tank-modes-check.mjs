@@ -88,15 +88,15 @@ async function checkRoom(mode, xor) {
             command("bot_me", "smasher");
             await expectTank(36, "Smasher");
             upgrade(74);
-            await expectTank(74, "Smasher → Triassassin through the upgrade tree");
+            await expectTank(74, "Smasher → Star through the upgrade tree");
         } else {
             await keepTank(6, () => upgrade(73), "Glacier upgrade");
             await keepTank(6, () => command("bot_me", "glacier"), "bot_me Glacier");
             await keepTank(6, () => command("game_set_tank", "Pounder"), "game_set_tank Pounder");
-            await keepTank(6, () => command("bot_me", "triassassin"), "bot_me Triassassin");
+            await keepTank(6, () => command("bot_me", "star"), "bot_me Star");
             command("bot_me", "smasher");
             await expectTank(36, "Smasher");
-            await keepTank(36, () => upgrade(74), "Triassassin upgrade");
+            await keepTank(36, () => upgrade(74), "Star upgrade");
             command("bot_me", "tank");
             await expectTank(0, "return to Basic");
             if (mode === "ffa") {

@@ -56,6 +56,59 @@ function entityScene(fixture) {
     return { renderer, shape, state };
 }
 
+test('Predator unlock glides to the moving player without a respawn zoom', () => {
+    for (const fps of [30, 60, 120]) {
+        const { shape, renderer, state } = entityScene(readFixture('wasm-flash'));
+        const tank = shape(100, 3, 2, 0, 0, 1, 0, 1);
+        const camera = state.acquireEntity(entityKey(2), 1 << 9, 1, 100);
+        Object.assign(camera, { playerKey: tank.key, tank: 28, cameraFlags: 0, fov: 0.5 });
+        let now = 100;
+        const step = () => renderer.prepareFrame(state, 1920, 1080, now += 1000 / fps, 1 / fps);
+        step();
+        Object.assign(camera, { cameraFlags: 1, cameraX: 1200, cameraY: -900 });
+        for (let i = 0; i < fps; i++) step();
+        assert.ok(renderer.camX > 1190 && renderer.camY < -890);
+        tank.x = 200;
+        tank.y = 100;
+        tank.initInterp(now);
+        camera.cameraFlags = 0;
+        let distance = Math.hypot(renderer.camX - 200, renderer.camY - 100);
+        for (let i = 0; i < fps; i++) {
+            step();
+            const next = Math.hypot(renderer.camX - 200, renderer.camY - 100);
+            assert.ok(next < distance && next > 0);
+            if (i === 0) assert.ok(next > distance * 0.75);
+            assert.equal(renderer.camFov, 0.5);
+            distance = next;
+        }
+        assert.ok(distance < 3);
+        const other = shape(now, 4, 2, -500, 0, 1, 0, 1);
+        camera.playerKey = other.key;
+        step();
+        assert.equal(renderer.camX, -500);
+    }
+});
+
+test('only newly captured Star triangles shrink and they keep their full opacity', () => {
+    const { shape, renderer, state } = entityScene(readFixture('wasm-flash'));
+    const original = 55 * Math.SQRT1_2, size = original * 0.55;
+    const claim = shape(100, 3, 2, 100, 100, 1, 0, 1 | (1 << 10), { size, sides: 3 });
+    const other = shape(100, 4, 2, 200, 100, 1, 0, 1, { size, sides: 3 });
+    let previous = Infinity;
+    for (let age = 0; age <= 320; age += 40) {
+        renderer.prepareFrame(state, 1920, 1080, 100 + age, 0.04);
+        assert.ok(claim.renderSize < previous);
+        if (!age) assert.equal(claim.renderSize, original);
+        assert.equal(claim.renderOpacity, 1);
+        assert.equal(claim.size, size);
+        assert.equal(other.renderSize, size);
+        previous = claim.renderSize;
+    }
+    assert.equal(previous, size);
+    renderer.prepareFrame(state, 1920, 1080, 550, 0.04);
+    assert.equal(claim.renderSize, size);
+});
+
 test('nearby cloaked Landmine draws only one faint stroke for both guards and the body', () => {
     const { shape, renderer, state } = entityScene(readFixture('wasm-flash'));
     const tank = shape(100, 3, 4, 0, 0, 1, 0, 1 | (1 << 8), { opacity: 0.175 });
@@ -74,7 +127,7 @@ test('nearby cloaked Landmine draws only one faint stroke for both guards and th
     assert.equal(circles, 1);
 });
 
-test('the slow dims only the local body, preserving damage flashes and the shared team color', () => {
+test('the slow dims the flagged body in both player and enemy views, preserving damage flashes and the shared team color', () => {
     const { shape, state, capture } = circleScene(readFixture('wasm-flash'));
     const tank = shape(100, 3, 2, 0, 0, 1, 0, 1);
     shape(100, 4, 2, 60, 0, 0, 3, 1); // Child with the same color.
@@ -86,12 +139,16 @@ test('the slow dims only the local body, preserving damage flashes and the share
     const dimmed = ['00718f', '0097bf'];
     // Sample fully opaque entities after the 40ms spawn fade.
     assert.deepEqual(capture(150), [...normal, ...normal, ...normal]);
-    camera.cameraFlags = 1 << 3;
+    tank.styleFlags |= 1 << 9;
     assert.deepEqual(capture(170), [...normal, ...dimmed, ...normal]);
+    camera.playerKey = entityKey(5); // View the slowed Stalker from another tank.
+    tank.color = 15;
+    assert.deepEqual(capture(180), [...normal, '993135', 'cd4247', ...normal]);
+    tank.color = 2;
     tank.lastDamageMs = 190;
     assert.deepEqual(capture(190), ['ffffff', 'ffffff', 'ffffff', 'ffffff', ...normal]);
     assert.deepEqual(capture(330), [...normal, ...dimmed, ...normal]);
-    camera.cameraFlags = 0;
+    tank.styleFlags &= ~(1 << 9);
     assert.deepEqual(capture(350), [...normal, ...normal, ...normal]);
 });
 
@@ -261,6 +318,10 @@ test('physical input resets retain C/E and server replies advance spin without a
     assert.equal(input.step(1 / 60, 0).flags, 145);
     input.resetHeld();
     assert.equal(input.computeFlags(), 1, 'release movement and mouse buttons, not the E switch');
+    input.keys.add('KeyF');
+    assert.equal(input.computeFlags(), 1 | (1 << 12), 'F has its own trigger alongside auto-fire');
+    input.keys.delete('KeyF');
+    assert.equal(input.computeFlags(), 1, 'E cannot hold the rocket trigger');
     assert.equal(input.autoSpin, true, 'C is a switch, not a held key');
     now = 1750;
     input.onServerUpdate(now);

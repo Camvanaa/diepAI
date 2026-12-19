@@ -23,21 +23,42 @@ In a second terminal, run `node client/dev-proxy.mjs 18186 18196`, then open <ht
 
 ### Landmine and Stalker cloaks
 
-Hold **right click** (or **Shift** in Native) to cloak. Both tanks can move during the 2-second fade, which counts toward the duration. Releasing the button, reaching the time limit or breaking the cloak starts a **30-second cooldown**. Holding through cooldown starts another cloak when ready. Standing still no longer activates it.
+Click the **right mouse button** once to cloak and again to cancel. Native also accepts a tap of **Shift**. Landmine fades out over 2 seconds and Stalker within 1.5 seconds. Both tanks can move during the fade, which counts toward the duration. Each reveal starts a **30-second cooldown**. Click again after the cooldown to activate a new cloak.
 
-**Landmine** (from Smasher) gains **1.2× movement speed** immediately and can cloak for **20 seconds**. Taking more than 10% of its starting maximum HP in cumulative damage ends the cloak. Healing does not reset the damage counter. Once fully cloaked, enemies within 600 world units see a faint outline that gets clearer up close. Native hides enemy nameplates and health bars on that outline. Legacy clients draw a translucent tank at the same opacity.
+**Landmine** (from Smasher) gains **1.2× movement speed** immediately and can cloak for **20 seconds**. Taking more than 20% of its starting maximum HP in cumulative damage ends the cloak. Healing does not reset the damage counter. Once fully cloaked, enemies within 600 world units see a faint outline that gets clearer up close. Native hides enemy nameplates and health bars on that outline. Legacy clients draw a translucent tank at the same opacity.
 
-**Stalker** (from Assassin) can cloak for **30 seconds** at normal speed. Taking damage still costs HP but never breaks the cloak. Fully cloaked Stalkers stay hidden even up close. The first **three bullets** fired during each cloak, including during the fade, deal **1.5× normal damage**. The third shot reveals the Stalker immediately. The damage bonus stays with each bullet in flight. Misses count, and holding fire during reload uses no extra shots.
+**Stalker** (from Assassin) can cloak for up to **20 seconds** at **70% of normal speed**, starting on the first tick of the fade. Taking damage still costs HP but never breaks the cloak. Fully cloaked Stalkers stay hidden even up close. The first **three bullets** fired during each cloak, including during the fade, deal **1.5× normal damage**. The third shot reveals the Stalker immediately. The damage bonus stays with each bullet in flight. Misses count, and holding fire during reload uses no extra shots.
 
-When the Stalker releases the button, fires its third shot or reaches the time limit, its **movement speed drops by 25% for 8 seconds**. The slow runs during the first 8 seconds of the 30-second cooldown. Movement upgrades still apply during the slow. In the Native client, only the driver sees the tank body darken slightly until normal speed returns.
+When the Stalker cancels its cloak, fires its third shot or reaches the time limit, it moves at **75% of normal speed for 8 seconds**. The slow runs during the first 8 seconds of the 30-second cooldown. Movement upgrades still apply during the slow. In Native, the driver and other players see the body darken by 15% until normal speed returns.
 
-Rebuild both the patched server and Native client for these features. For a model-free check, run `node bot/build.mjs` and `node --test bot/out/cloaktest.js client/test/render-entity.test.mjs`.
+### Sandbox weapons and tank balance
+
+The local server above includes the extended Sandbox tree. Spawn in Sandbox, open the console with **Home**, then use `game_set_level 45` and `game_set_tank Star` to try a tank by name.
+
+| Tank | Controls and changes |
+| --- | --- |
+| Predator | Right click once to lock the scope at a point in the world. Click again for a smooth return to the tank in Native. **F** switches between a three-shot burst (default, 1.65× bullet speed) and three simultaneous shots from the same muzzle (1.4×). A burst always finishes. Both modes share the same Reload progress. |
+| Ranger and Stalker | Bullet speed is 1.6×. |
+| Manager | Press **F** to fade out within 1.5 seconds. The tank moves at **70% of normal speed** from activation until 20 seconds elapse or it launches its sixth new drone, whichever comes first. The timer keeps running at the six-drone cap. Revealing starts a 30-second cooldown. Drones start invisible and fade in over 2 seconds. They move at 1.2× speed during their first second and throughout the owner's cloak, including the fade. The bonuses do not stack. |
+| Overtrapper | One launcher supplies four player-controlled drones. The other supplies four autonomous drones. |
+| Overtrapper and Hybrid | Drones match Overlord’s speed at the same upgrade level (0.8×). The trap and main gun keep their previous speeds. |
+| Falcon | Right click fires the sniper. Left click or **E** fires only the three rear guns. |
+| Tyrant | **F** launches rocket drones in Native. Regular drones replenish automatically. Left click and **E** cannot launch rockets. |
+| Flame Thrower | Flames travel 50% farther. Direct damage falls quadratically from 100% at the muzzle to 25% at maximum range. Burning lasts 0.5 seconds plus 0.75 seconds per Reload point. Every half second it deals 20% of upgraded base damage at any range (5.6 at seven Flame Damage points). Additional hits refresh the duration without stacking or postponing a pulse. The ember squares vary in size up to 80% of the flame size and use the shooter's team color or orange for unteamed players. |
+| Star (formerly Triassassin) | The body and guards are 15% smaller at 1× movement speed and 0.8× incoming knockback. Three equal pentagons spin at 0.5×, 1× and 1.5× Smasher’s rotation speed. Each Health Regen point adds one triangle slot, from 1 to 11. Native shows captured triangles shrinking to 55% of their original radius over 0.32 seconds. They take half knockback and push as hard as ordinary triangles. The smaller body keeps the same orbit distances, including the 10% bonus on left click and the tight orbit on right click. |
+| Landmine, Auto Smasher and Cell | 1.15× base speed and 0.8× incoming knockback. Landmine's cloak still multiplies its speed by 1.2. Auto Smasher’s two barrels share one rotating mount and target, with staggered fire. |
+| Spike and Mega Smasher | Spike has 1.2× base speed and 0.8× incoming knockback. Mega Smasher has 1.1× base speed and takes 0.1× knockback. |
+| All traps | The trap radius and collision size increase by 30%, including Blaster fragments. |
+
+Automatic turrets and drones prioritize visible enemy players over shapes within their usual range and firing arcs. A valid player lock stays stable. Cloaking breaks it immediately, including during the fade and while a nearby Landmine outline is visible. Drones lead moving targets and account for their own drift. Manual steering and repulsion still take priority.
+
+Rebuild the patched server and Native client together, then refresh open tabs. Run `node bot/build.mjs --live` and `node --test bot/out/cloaktest.js client/test/tank-pack.test.mjs client/test/render-entity.test.mjs` for model-free checks.
 
 ### Room chat and AI rooms
 
 To try room chat, open two Native tabs in the same room and spawn in both. Press **Enter** or tap **Chat** to write, **Enter** or **Send** to send, and **Esc** or **×** to close. Typing pauses your tank controls, not the match. Each message is limited to 160 UTF-16 units; the last 50 messages are kept in the current connection only. The chat entry is hidden in the lobby, on death, and on servers without chat support.
 
-For AI rooms, build with `node bot/build.mjs` and provide a compatible `.dpol` policy. Then run from the `diepcustom/` directory with `HOST=127.0.0.1 PORT=18196 BOT_POLICY=/absolute/path/to/policy.dpol node ../bot/out/server.js`. Production models, training runs and recorded player matches are not included.
+For AI rooms with the extended Sandbox catalog, build with `node bot/build.mjs --live` and provide a compatible `.dpol` policy. Then run from the `diepcustom/` directory with `HOST=127.0.0.1 PORT=18196 BOT_POLICY=/absolute/path/to/policy.dpol node ../bot/out/live-server.js`. Production models, training runs and recorded player matches are not included.
 
 ## Source for the Shanghai release
 
