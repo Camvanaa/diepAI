@@ -23,7 +23,7 @@ In a second terminal, run `node client/dev-proxy.mjs 18186 18196`, then open <ht
 
 ### Landmine and Stalker cloaks
 
-Click the **right mouse button** once to cloak and again to cancel. Native also accepts a tap of **Shift**. Both tanks can move during the 2-second fade, which counts toward the duration. Each reveal starts a **30-second cooldown**. Click again after the cooldown to activate a new cloak.
+Click the **right mouse button** once to cloak and again to cancel. Native also accepts a tap of **Shift**. Landmine fades out over 2 seconds and Stalker within 1.5 seconds. Both tanks can move during the fade, which counts toward the duration. Each reveal starts a **30-second cooldown**. Click again after the cooldown to activate a new cloak.
 
 **Landmine** (from Smasher) gains **1.2× movement speed** immediately and can cloak for **20 seconds**. Taking more than 20% of its starting maximum HP in cumulative damage ends the cloak. Healing does not reset the damage counter. Once fully cloaked, enemies within 600 world units see a faint outline that gets clearer up close. Native hides enemy nameplates and health bars on that outline. Legacy clients draw a translucent tank at the same opacity.
 
@@ -39,7 +39,7 @@ The local server above includes the extended Sandbox tree. Spawn in Sandbox, ope
 | --- | --- |
 | Predator | Right click once to lock the scope at a point in the world. Click again to follow the tank. **F** switches between a three-shot burst (default, 1.65× bullet speed) and three simultaneous shots from the same muzzle (1.4×). A burst always finishes. Both modes share the same Reload progress. |
 | Ranger and Stalker | Bullet speed is 1.6×. |
-| Manager | **F** cloaks the tank immediately. Launching the fourth new drone reveals it and starts a 30-second cooldown. With six drones in play, the count pauses until replacements launch. Each new drone starts cloaked with 1.2× speed for one second, even while its owner is visible. |
+| Manager | Press **F** to fade out within 1.5 seconds. Launching the fourth new drone reveals the tank and starts a 30-second cooldown. At the six-drone cap, counting pauses until replacements launch. Drones start invisible and fade in over 2 seconds. They move at 1.2× speed during their first second and throughout the owner's cloak, including the fade. The bonuses do not stack. |
 | Overtrapper | One launcher supplies four player-controlled drones. The other supplies four autonomous drones. |
 | Falcon | Right click fires the sniper. Left click or **E** fires only the three rear guns. |
 | Tyrant | **F** launches rocket drones in Native. Regular drones replenish automatically. Left click and **E** cannot launch rockets. |

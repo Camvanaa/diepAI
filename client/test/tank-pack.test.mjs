@@ -116,18 +116,43 @@ test("Predator preserves partial reload progress through an upgrade and a mode c
     assert.ok(fired().slice(3).every(b => b.baseAccel === 28));
 });
 
-test("Manager's drones lose the launch boost and cloak after exactly one second", () => {
+test("Manager drones keep their one-second launch boost while fading in for two seconds", () => {
     const { run, fired } = spawn(26);
     run(PRIMARY);
     const [drone] = fired();
     drone.tick(drone.spawnTick + 24);
-    assert.equal(drone.styleData.values.opacity, 0);
+    assert.equal(drone.styleData.values.opacity, 24 / 50);
     assert.equal(drone.baseAccel, 20 * 0.8 * 1.2);
     assert.equal(drone.ai.movementSpeed, drone.baseAccel);
     drone.tick(drone.spawnTick + 25);
-    assert.equal(drone.styleData.values.opacity, 1);
+    assert.equal(drone.styleData.values.opacity, 0.5);
     assert.equal(drone.baseAccel, 20 * 0.8);
     assert.equal(drone.ai.aimSpeed, drone.baseAccel);
+    drone.tick(drone.spawnTick + 50);
+    assert.equal(drone.styleData.values.opacity, 1);
+});
+
+test("Manager boosts existing and new drones through the cloak without stacking", () => {
+    const { game, tank, run, fired } = spawn(26);
+    run(0, 51);
+    const [first] = fired();
+    first.tick(game.tick);
+    const normal = first.baseAccel;
+    assert.equal(normal, 20 * 0.8);
+    run(F);
+    for (let now = game.tick; now <= 251; now++) {
+        if (now > game.tick) run(now % 2 ? PRIMARY : 0);
+        // At baseline Reload, two drones already exist and the fourth new one spawns on 226.
+        assert.equal(tank.cloak.active, now < 226);
+        for (const drone of fired()) {
+            drone.tick(now);
+            const boosted = now < 226 || now - drone.spawnTick < 25;
+            assert.equal(drone.baseAccel, normal * (boosted ? 1.2 : 1));
+            assert.equal(drone.ai.aimSpeed, drone.baseAccel);
+            assert.equal(drone.ai.movementSpeed, drone.baseAccel);
+        }
+    }
+    assert.equal(fired().length, 6);
 });
 
 test("Manager counts only four new drones, then waits 30 seconds for another F press", () => {
@@ -151,6 +176,8 @@ test("Manager counts only four new drones, then waits 30 seconds for another F p
     assert.equal(tank.styleData.values.opacity, 1);
     run(0);
     run(F);
+    assert.ok(tank.cloak.active);
+    run(0, 37);
     assert.equal(tank.styleData.values.opacity, 0);
 });
 

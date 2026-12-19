@@ -7,7 +7,8 @@ import type { Entity } from "../diepcustom/src/Native/Entity";
 export const LANDMINE_OUTLINE = 1 << 8;
 export const STALKER_SLOWED = 1 << 9;
 const DETECTION_RADIUS = 600;
-const FADE_SECONDS = 2;
+const LANDMINE_FADE_SECONDS = 2;
+const CLOAK_FADE_SECONDS = 1.5;
 const COOLDOWN_SECONDS = 30;
 const STALKER_SHOTS = 3;
 const STALKER_DAMAGE = 1.5;
@@ -19,9 +20,17 @@ export const SPECIAL_ACTION = 1 << 12;
 /** The same visibility test for a camera, a bot observation and automatic targeting. */
 export function opacityFor(target: ObjectEntity, viewer: Entity | null): number {
     const style = target.styleData.values;
-    if (target === viewer && style.opacity === 0 && (target as TankBody).cloak?.active) return 0.25;
-    if (style.opacity === 0 && viewer && target.relationsData.values.owner === viewer &&
-        (viewer as TankBody).definition?.name === "Manager") return 0.25;
+    // Interpolate to the driver's minimum opacity without flashing at either end.
+    if (viewer && style.opacity < 1) {
+        const tank = viewer as TankBody;
+        if (target === viewer && tank.cloak?.active) {
+            if (tank.definition.name !== "Landmine") return 0.25 + 0.75 * style.opacity;
+            if (style.opacity === 0) return 0.25;
+        }
+        if (target.relationsData.values.owner === viewer && tank.definition?.name === "Manager") {
+            return 0.25 + 0.75 * style.opacity;
+        }
+    }
     if (!(style.flags & LANDMINE_OUTLINE)) return style.opacity;
     if (!viewer?.positionData || !viewer.hash || !("isPhysical" in viewer && viewer.isPhysical) ||
         (viewer.healthData && viewer.healthData.values.health <= 0) ||
@@ -133,7 +142,9 @@ export class ActiveCloak {
             if (landmine) tank.calculateStatData();
         }
         const elapsed = tick - this.started;
-        tank.styleData.opacity = manager ? 0 : Math.max(0, 1 - elapsed / (FADE_SECONDS * this.tps));
+        // At 25 Hz the last tick within 1.5 seconds is tick 37.
+        const fadeTicks = Math.floor((landmine ? LANDMINE_FADE_SECONDS : CLOAK_FADE_SECONDS) * this.tps);
+        tank.styleData.opacity = Math.max(0, 1 - elapsed / fadeTicks);
         if (landmine && tank.styleData.values.opacity === 0) tank.styleData.flags |= LANDMINE_OUTLINE;
     }
 }

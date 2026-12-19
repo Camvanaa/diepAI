@@ -191,41 +191,47 @@ index 463ac30..b9c5d09 100644
          this.minDamageMultiplier = 0.25;
          this.maxDamageMultiplier = 1;
 diff --git a/src/Entity/Tank/Projectile/Drone.ts b/src/Entity/Tank/Projectile/Drone.ts
-index 909fb5e..33b8ec6 100644
+index 909fb5e..f82ea43 100644
 --- a/src/Entity/Tank/Projectile/Drone.ts
 +++ b/src/Entity/Tank/Projectile/Drone.ts
-@@ -25,4 +25,5 @@ import { Entity } from "../../../Native/Entity";
+@@ -24,5 +24,6 @@ import { TankDefinition } from "../../../Const/TankDefinitions";
+ import { Entity } from "../../../Native/Entity";
  import { AI, AIState } from "../../AI";
- import { BarrelBase } from "../TankBody";
+-import { BarrelBase } from "../TankBody";
++import TankBody, { BarrelBase } from "../TankBody";
 +import { tps } from "../../../config";
  
  /**
 @@ -41,4 +42,5 @@ export default class Drone extends Bullet {
      /** Cached prop of the definition. */
      protected canControlDrones: boolean;
-+    private launchBoost?: { speed: number, accel: number };
++    private manager?: { owner: TankBody, speed: number, accel: number };
      
      /** Percent of accel applied when dying. */
-@@ -73,4 +75,10 @@ export default class Drone extends Bullet {
+@@ -73,4 +75,8 @@ export default class Drone extends Bullet {
  
          this.baseSpeed /= 3;
-+        if (tankDefinition?.name === "Manager") {
-+            this.launchBoost = { speed: this.baseSpeed, accel: this.baseAccel };
-+            this.styleData.values.opacity = 0;
-+            this.baseSpeed *= 1.2;
-+            this.baseAccel *= 1.2;
++        if (tankDefinition?.name === "Manager" && TankBody.isTank(tank)) {
++            this.manager = { owner: tank, speed: this.baseSpeed, accel: this.baseAccel };
++            this.updateManagerDrone(0);
 +        }
  
          barrel.droneCount += 1;
-@@ -95,4 +103,10 @@ export default class Drone extends Bullet {
+@@ -94,5 +100,16 @@ export default class Drone extends Bullet {
+     }
  
++    private updateManagerDrone(age: number) {
++        if (!this.manager || this.deletionAnimation) return;
++        const { owner, speed, accel } = this.manager;
++        this.styleData.opacity = Math.min(1, age / (2 * tps));
++        // Always scale from launch stats so overlapping bonuses never compound.
++        const factor = age < tps || owner.cloak.active ? 1.2 : 1;
++        this.baseSpeed = speed * factor;
++        this.baseAccel = this.ai.movementSpeed = this.ai.aimSpeed = accel * factor;
++    }
++
      public tick(tick: number) {
-+        if (this.launchBoost && tick - this.spawnTick >= tps && !this.deletionAnimation) {
-+            this.styleData.opacity = 1;
-+            this.baseSpeed = this.launchBoost.speed;
-+            this.baseAccel = this.ai.movementSpeed = this.ai.aimSpeed = this.launchBoost.accel;
-+            this.launchBoost = undefined;
-+        }
++        this.updateManagerDrone(tick - this.spawnTick);
          const usingAI = !this.canControlDrones || this.tank.inputs.deleted || (!this.tank.inputs.attemptingShot() && !this.tank.inputs.attemptingRepel());
          const inputs = !usingAI ? this.tank.inputs : this.ai.inputs;
 diff --git a/src/Entity/Tank/Projectile/Trap.ts b/src/Entity/Tank/Projectile/Trap.ts
@@ -239,7 +245,7 @@ index 670a529..a67098b 100644
  
          const bulletDefinition = barrel.definition.bullet;
 diff --git a/src/Entity/Tank/TankBody.ts b/src/Entity/Tank/TankBody.ts
-index 284e2ae..117050f 100644
+index 284e2ae..037753e 100644
 --- a/src/Entity/Tank/TankBody.ts
 +++ b/src/Entity/Tank/TankBody.ts
 @@ -38,5 +38,6 @@ import { DevTank } from "../../Const/DevTankDefinitions";
@@ -267,8 +273,8 @@ index 284e2ae..117050f 100644
          if (client) {
 -            if (tank.upgradeMessage) client.notify(tank.upgradeMessage, 0x000000, 10000);
 +            if (tank.name === "Landmine") client.notify("Right click to toggle cloak. 20s at +20% speed. Losing over 20% max HP reveals you. Cooldown 30s.", 0x000000, 10000);
-+            else if (tank.name === "Stalker") client.notify("Right click to toggle cloak. 30s or 3 shots (1.5x damage). Revealing slows you by 25% for 8s. Cooldown 30s.", 0x000000, 10000);
-+            else if (tank.name === "Manager") client.notify("Press F to cloak until you launch 4 new drones. Cooldown 30s. New drones cloak and move 20% faster for 1s.", 0x000000, 10000);
++            else if (tank.name === "Stalker") client.notify("Right click to fade out in 1.5s. Click again to cancel. 30s or 3 shots (1.5x damage). Revealing slows you by 25% for 8s. Cooldown 30s.", 0x000000, 10000);
++            else if (tank.name === "Manager") client.notify("F cloaks you in 1.5s until 4 new drones launch. Cooldown 30s. Drones fade in over 2s and move 20% faster for 1s or while you cloak.", 0x000000, 10000);
 +            else if (tank.upgradeMessage) client.notify(tank.upgradeMessage, 0x000000, 10000);
              
              if (this.game.enableAchievements) {

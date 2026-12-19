@@ -119,7 +119,24 @@ test("switching tanks cancels the cloak and Manager no longer fades passively", 
     assert.equal(tick(61), 1);
 });
 
-test("Manager and its newborn drone are translucent to the owner and hidden from opponents", () => {
+test("Stalker and Manager fade continuously within 1.5s for both cameras", () => {
+    const fadeTicks = Math.floor(1.5 * tps);
+    for (const [id, trigger] of [[stalker, right], [getTankByName("Manager")!.id, SPECIAL_ACTION]]) {
+        const { body, player, frame, state } = fixture(id);
+        const enemy = player(250);
+        const key = body.hash * 0x10000 + body.id;
+        for (let age = 0; age <= fadeTicks; age++) {
+            frame(1 + age, age === 0 ? trigger : 0);
+            const opacity = 1 - age / fadeTicks;
+            assert.equal(body.styleData.values.opacity, opacity);
+            assert.equal(state.entities.get(key)?.opacity, Math.fround(0.25 + 0.75 * opacity));
+            if (age < fadeTicks) assert.equal(enemy.state.entities.get(key)?.opacity, Math.fround(opacity));
+            else assert.equal(enemy.state.entities.has(key), false);
+        }
+    }
+});
+
+test("Manager drones fade in over 2s independently of the owner's cloak", () => {
     const { game, body, player, frame, state } = fixture(getTankByName("Manager")!.id);
     const enemy = player(250);
     frame(1, SPECIAL_ACTION);
@@ -127,15 +144,17 @@ test("Manager and its newborn drone are translucent to the owner and hidden from
         e instanceof Bullet && e.relationsData.values.owner === body)!;
     const droneKey = drone.hash * 0x10000 + drone.id;
     const bodyKey = body.hash * 0x10000 + body.id;
-    frame(2, right);
-    for (const key of [bodyKey, droneKey]) {
-        assert.equal(state.entities.get(key)?.opacity, 0.25);
-        assert.equal(enemy.state.entities.has(key), false);
+    assert.equal(state.entities.get(droneKey)?.opacity, 0.25);
+    assert.equal(enemy.state.entities.has(droneKey), false);
+    for (let age = 1; age <= 2 * tps; age++) {
+        game.tick = 1 + age;
+        drone.tick(game.tick);
+        frame(game.tick, 0);
+        const opacity = age / (2 * tps);
+        assert.equal(state.entities.get(droneKey)?.opacity, Math.fround(0.25 + 0.75 * opacity));
+        assert.equal(enemy.state.entities.get(droneKey)?.opacity, Math.fround(opacity));
     }
-    drone.tick(1 + tps);
-    frame(1 + tps, 0);
-    assert.equal(state.entities.get(droneKey)?.opacity, 1);
-    assert.equal(enemy.state.entities.get(droneKey)?.opacity, 1);
+    assert.equal(state.entities.get(bodyKey)?.opacity, 0.25);
     assert.equal(enemy.state.entities.has(bodyKey), false);
 });
 
@@ -233,7 +252,7 @@ test("Stalker can take damage while moving unseen, even at close range, for up t
     const hp = body.healthData.values.health;
     body.receiveDamage(enemy.body, 20);
     frame(100 + tps);
-    assert.equal(enemy.state.entities.get(key)?.opacity, 0.5);
+    assert.equal(enemy.state.entities.get(key)?.opacity, Math.fround(1 - tps / Math.floor(1.5 * tps)));
     body.inputs.movement.x = 1;
     frame(100 + 2 * tps, right | InputFlags.right);
     assert.equal(camera.cameraData.values.movementSpeed, speed);
@@ -315,7 +334,7 @@ test("Stalker slow scales with movement upgrades without stacking or delaying co
     assert.ok(Math.abs(camera.cameraData.values.movementSpeed - upgraded) < 1e-9);
     assert.equal(tick(2 + 30 * tps - 1, 0), 1);
     tick(2 + 30 * tps);
-    assert.equal(tick(2 + 31 * tps), 0.5);
+    assert.equal(tick(2 + 31 * tps), 1 - tps / Math.floor(1.5 * tps));
 });
 
 test("Stalker slow never transfers to Landmine or starts on disconnect", () => {
