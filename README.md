@@ -35,6 +35,8 @@ When the Stalker cancels its cloak, fires its third shot or reaches the time lim
 
 The local server above includes the extended Sandbox tree. Spawn in Sandbox, open the console with **Home**, then use `game_set_level 45` and `game_set_tank Star` to try a tank by name.
 
+To edit a Sandbox tank, search for its name in [SandboxTankDefinitions.json](bot/game/SandboxTankDefinitions.json). Each entry lists the hull, individual barrels, projectiles and stat limits in the engine's format. [tank-pack.cjs](bot/game/tank-pack.cjs) holds the changes to existing tanks and the Sandbox upgrade paths.
+
 | Tank | Controls and changes |
 | --- | --- |
 | Predator | Right click once to lock the scope at a point in the world. Click again for a smooth return to the tank in Native. **F** switches between a three-shot burst (default, 1.65× bullet speed) and three simultaneous shots from the same muzzle (1.4×). A burst always finishes. Both modes share the same Reload progress. |
@@ -44,7 +46,7 @@ The local server above includes the extended Sandbox tree. Spawn in Sandbox, ope
 | Overtrapper and Hybrid | Drones match Overlord’s speed at the same upgrade level (0.8×). The trap and main gun keep their previous speeds. |
 | Falcon | Right click fires the sniper. Left click or **E** fires only the three rear guns. |
 | Tyrant | **F** launches rocket drones in Native. Regular drones replenish automatically. Left click and **E** cannot launch rockets. |
-| Flame Thrower | Flames travel 50% farther. Direct damage falls quadratically from 100% at the muzzle to 25% at maximum range. Burning lasts 0.5 seconds plus 0.75 seconds per Reload point. Every half second it deals 20% of upgraded base damage at any range (5.6 at seven Flame Damage points). Additional hits refresh the duration without stacking or postponing a pulse. The ember squares vary in size up to 80% of the flame size and use the shooter's team color or orange for unteamed players. |
+| Flame Thrower | Flames travel 50% farther. Direct damage falls linearly from 100% at the muzzle to 62.5% at half range and 25% at maximum range. Flame Duration uses the penetration slot. Each of its seven points adds 10.5 projectile HP and 0.75 seconds of burn time, starting at 14 HP and 0.5 seconds. Reload only affects fire rate. Every half second, burning deals 20% of upgraded base damage at any range (5.6 at seven Flame Damage points). Additional hits refresh the duration without stacking or postponing a pulse. The ember squares vary in size up to 80% of the flame size and use the shooter's team color or orange for unteamed players. |
 | Star (formerly Triassassin) | The body and guards are 15% smaller at 1× movement speed and 0.8× incoming knockback. Three equal pentagons spin at 0.5×, 1× and 1.5× Smasher’s rotation speed. Each Health Regen point adds one triangle slot, from 1 to 11. Native shows captured triangles shrinking to 55% of their original radius over 0.32 seconds. They take half knockback and push as hard as ordinary triangles. The smaller body keeps the same orbit distances, including the 10% bonus on left click and the tight orbit on right click. |
 | Landmine, Auto Smasher and Cell | 1.15× base speed and 0.8× incoming knockback. Landmine's cloak still multiplies its speed by 1.2. Auto Smasher’s two barrels share one rotating mount and target, with staggered fire. |
 | Spike and Mega Smasher | Spike has 1.2× base speed and 0.8× incoming knockback. Mega Smasher has 1.1× base speed and takes 0.1× knockback. |

@@ -5,6 +5,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { packServer } from "../../bot/game/pack-server.mjs";
+import makeLiveTankTable from "../../bot/game/tank-pack.cjs";
+import sandboxTanks from "../../bot/game/SandboxTankDefinitions.json" with { type: "json" };
+import baseTanks from "../../diepcustom/src/Const/TankDefinitions.json" with { type: "json" };
 
 const { outputFiles: [bundle] } = await build({
     stdin: { resolveDir: fileURLToPath(new URL("../../diepcustom/src/", import.meta.url)), contents: `
@@ -33,6 +36,23 @@ new Function("module", "require", "__dirname", packServer(bundle.text, { bots: f
 const { Game, Sandbox, Camera, Tank, Bullet, Trap, Triangle, TeamEntity, Inputs, tanks } = mod.exports;
 const PRIMARY = 1, RIGHT = 1 << 7, F = 1 << 12;
 
+test("the packed catalog matches the definitions and keeps Sandbox upgrades out of the base tree", () => {
+    const base = structuredClone(baseTanks);
+    const { catalog, standard, sandbox } = makeLiveTankTable(base);
+    assert.deepEqual(base, baseTanks);
+    assert.deepEqual(tanks, catalog);
+    assert.equal(standard.length, baseTanks.length);
+    for (const tank of baseTanks.filter(Boolean)) {
+        assert.deepEqual(standard[tank.id].upgrades, tank.upgrades, tank.name);
+        assert.deepEqual(sandbox[tank.id].upgrades, catalog[tank.id].sandboxUpgrades ?? tank.upgrades, tank.name);
+    }
+    for (const tank of sandboxTanks) {
+        assert.equal(standard[tank.id], undefined);
+        assert.deepEqual(sandbox[tank.id], { ...tank, sandboxOnly: true }, tank.name);
+        assert.equal(tank.stats.length, baseTanks[0].stats.length, tank.name);
+    }
+});
+
 function spawn(id, game = new Game(Sandbox, "Sandbox")) {
     clearInterval(game._tickInterval);
     const inputs = new Inputs();
@@ -49,15 +69,15 @@ function spawn(id, game = new Game(Sandbox, "Sandbox")) {
     return { game, tank, run, fired };
 }
 
-function flameFixture(points = 7, reload = 0, teamColor) {
+function flameFixture(points = 7, durationPoints = 0, teamColor) {
     const { game, tank, run, fired } = spawn(61);
     const { tank: victim } = spawn(0, game);
     victim.setInvulnerability(true);
     victim.setInvulnerability(false);
     victim.regenPerTick = 0;
     if (teamColor !== undefined) TeamEntity.setTeam(new TeamEntity(game, teamColor), tank);
-    tank.cameraEntity.setStat(1, reload);
     tank.cameraEntity.setStat(2, points);
+    tank.cameraEntity.setStat(3, durationPoints);
     run(PRIMARY);
     const flames = fired(), start = game.tick;
     const hit = (shot = flames[0]) => {
@@ -75,7 +95,29 @@ function flameFixture(points = 7, reload = 0, teamColor) {
     return { game, tank, victim, flames, hit, embers, hp, advance };
 }
 
-test("flames travel 50% farther from each muzzle and lose damage quadratically with distance", () => {
+test("Flame Duration scales penetration from 14 HP and extends burns independently of Reload", () => {
+    for (const reload of [0, 7]) for (let points = 0; points <= 7; points++) {
+        const { tank, run, fired } = spawn(61);
+        const camera = tank.cameraEntity;
+        assert.equal(camera.cameraData.statNames[3], "Flame Duration");
+        assert.equal(camera.cameraData.statLimits[3], 7);
+        camera.setStat(1, reload);
+        camera.setStat(2, 7);
+        camera.setStat(3, points);
+        run(PRIMARY);
+        const flames = fired();
+        assert.equal(flames.length, 2);
+        for (const shot of flames) {
+            assert.equal(shot.healthData.values.maxHealth, 14 + 10.5 * points);
+            assert.equal(shot.healthData.values.health, 14 + 10.5 * points);
+            assert.equal(shot.burnDuration, (0.5 + 0.75 * points) * 25);
+            assert.equal(shot.damagePerTick, 7);
+            assert.ok(Math.abs(shot.burnDamage - 5.6) < 1e-6);
+        }
+    }
+});
+
+test("flames travel 50% farther from each muzzle and lose damage linearly with distance", () => {
     function fly(id, speed, index) {
         const { game, tank, run, fired } = spawn(id);
         tank.cameraEntity.setStat(4, speed);
@@ -103,7 +145,7 @@ test("flames travel 50% farther from each muzzle and lose damage quadratically w
         assert.ok(Math.abs(live.distances[2] - 1) < 1e-6);
         assert.ok(Math.abs(live.distances.at(-1) - range) < 1e-6);
         live.distances.forEach((distance, i) => {
-            assert.ok(Math.abs(live.damage[i] - (1 - 0.75 * (distance / range) ** 2)) < 1e-6);
+            assert.ok(Math.abs(live.damage[i] - (1 - 0.75 * distance / range)) < 1e-6);
         });
         assert.ok(Math.abs(live.damage.at(-1) - 0.25) < 1e-6);
     }
@@ -131,19 +173,19 @@ test("a max-range flame hit deals 25% direct damage and still burns for 5.6", ()
     assert.ok(Math.abs(direct - hp() - 5.6) < 1e-6);
 });
 
-test("both barrels burn at 20% of upgraded base damage for 0.5s plus 0.75s per Reload point", () => {
+test("both barrels burn at 20% of upgraded base damage for 0.5s plus 0.75s per Flame Duration point", () => {
     for (let points = 0; points <= 7; points++) {
-        const reload = 7 - points;
-        const { tank, victim, flames, hit, hp, advance, embers } = flameFixture(points, reload);
+        const durationPoints = 7 - points;
+        const { tank, victim, flames, hit, hp, advance, embers } = flameFixture(points, durationPoints);
         const shot = flames[points % 2], base = 7 + points * 3;
         const health = hp(), original = victim.applyPhysics;
         tank.cameraEntity.setStat(2, 7 - points);
-        tank.cameraEntity.setStat(1, 7 - reload);
+        tank.cameraEntity.setStat(3, 7 - durationPoints);
         hit(shot);
         assert.equal(health - hp(), base * 0.25);
         shot.destroy(false);
         const pulses = [];
-        const duration = 0.5 + 0.75 * reload;
+        const duration = 0.5 + 0.75 * durationPoints;
         for (let age = 0; age <= 150; age++) {
             const before = hp();
             advance(age);
