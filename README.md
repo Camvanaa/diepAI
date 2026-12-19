@@ -44,7 +44,7 @@ The local server above includes the extended Sandbox tree. Spawn in Sandbox, ope
 | Overtrapper and Hybrid | Drones match Overlord’s speed at the same upgrade level (0.8×). The trap and main gun keep their previous speeds. |
 | Falcon | Right click fires the sniper. Left click or **E** fires only the three rear guns. |
 | Tyrant | **F** launches rocket drones in Native. Regular drones replenish automatically. Left click and **E** cannot launch rockets. |
-| Star (formerly Triassassin) | Three pentagons use Smasher’s guard color and spin at 9×, 3× and 1× its speed from outside in. The outer radius is about 3.5% smaller. Native shows captured triangles shrinking to half size over 0.32 seconds. The half-size hitbox and 0.5 push factor apply immediately. Left and right click still widen and tighten their orbit. |
+| Star (formerly Triassassin) | Three equally sized pentagons use Smasher’s guard color and spin at 0.5×, 1× and 1.5× its speed. Each Health Regen point adds one triangle slot, from 1 to 11. Native shows captured triangles shrinking to 55% of their original radius over 0.32 seconds. The final hitbox and 0.5 push factor apply immediately. Left click extends the orbit 10% farther. Right click still tightens it. |
 | All traps | The trap radius and collision size increase by 30%, including Blaster fragments. |
 
 Rebuild the patched server and Native client together, then refresh open tabs. Run `node bot/build.mjs --live` and `node --test bot/out/cloaktest.js client/test/tank-pack.test.mjs client/test/render-entity.test.mjs` for model-free checks.

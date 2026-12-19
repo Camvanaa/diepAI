@@ -36,9 +36,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     class StarBase extends Addon {
         constructor(owner) {
             super(owner);
-            const sizes = [1.37, 1.32, 1.22];
-            for (let i = 0; i < sizes.length; i++) {
-                this.createGuard(5, sizes[i], i * Math.PI * 2 / 15, SMASHER_ROTATION * 3 ** (2 - i));
+            const step = SMASHER_ROTATION / 2;
+            for (let i = 0; i < 3; i++) {
+                this.createGuard(5, 1.37, i * Math.PI * 2 / 15, step * (3 - i));
             }
         }
     }
@@ -346,9 +346,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     }
 
     // Star: a triangle killed by the body or by one of its triangles joins an evenly
-    // spaced ring around the body, up to 1 + Reload. Triangles gain half of what each Body
+    // spaced ring around the body, up to 1 + Health Regen. Triangles gain half of what each Body
     // Damage and Max Health point gives the body; the ring turns with the movement speed.
-    const RELOAD = 1, BODY_DAMAGE = 5, MAX_HEALTH = 6;
+    const BODY_DAMAGE = 5, MAX_HEALTH = 6, HEALTH_REGEN = 7;
     const NO_OWN_TEAM_COLLISION = 8, CAN_ESCAPE_ARENA = 256, HIDDEN_HEALTHBAR = 1;
     const TAU = 2 * Math.PI, RING_PADDING = 55 * Math.SQRT1_2;
     const rings = new WeakMap();
@@ -358,7 +358,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         return ring;
     };
     const claimsTriangles = (tank) => alive(tank) && !!tank.definition?.flags?.canClaimTriangles;
-    const triangleLimit = (tank) => 1 + tank.cameraEntity.cameraData.values.statLevels.values[RELOAD];
+    const triangleLimit = (tank) => 1 + tank.cameraEntity.cameraData.values.statLevels.values[HEALTH_REGEN];
 
     // Once per tick per owner, before its first triangle moves.
     function updateRing(tank, now) {
@@ -389,7 +389,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         ring.reorder = false;
         const inputs = tank.inputs, active = !inputs.deleted, size = tank.physicsData.values.size;
         const radius = active && inputs.attemptingRepel() ? size + RING_PADDING + 10
-            : active && inputs.attemptingShot() ? size * 4.8 + RING_PADDING : size * 2.2 + RING_PADDING;
+            : active && inputs.attemptingShot() ? (size * 4.8 + RING_PADDING) * 1.1 : size * 2.2 + RING_PADDING;
         ring.radius = ring.radius < 0 ? radius : ring.radius + (radius - ring.radius) * 0.3;
         ring.omega = 0.06 * tank.cameraEntity.cameraData.values.movementSpeed;
         ring.phase = (ring.phase + ring.omega) % TAU;
@@ -405,8 +405,8 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             position.y = shape.positionData.values.y;
             position.angle = shape.positionData.values.angle;
             physics.sides = 3;
-            physics.size = RING_PADDING * 0.5;
-            // Only the drawing shrinks. Keep the half-size hitbox from the first tick.
+            physics.size = RING_PADDING * 0.55;
+            // Only the drawing shrinks. Use the final hitbox from the first tick.
             this.styleData.values.flags |= STAR_CLAIM;
             this.claimUntil = tank.game.tick + 10;
             physics.flags |= NO_OWN_TEAM_COLLISION | CAN_ESCAPE_ARENA;

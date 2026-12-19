@@ -1,5 +1,5 @@
 // Boot a release bundle on loopback and check the Sandbox Star over the real client protocol:
-// claiming, the 1 + Reload limit, ring spacing and radius per mouse button, turn rate, stats and contact.
+// claiming, the 1 + Health Regen limit, ring spacing and radius per mouse button, turn rate, stats and contact.
 //   node tools/triassassin-check.mjs SERVER_JS DEFAULT_DPOL SPEC_DPOL
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -132,26 +132,26 @@ try {
     await claimAt(a, 0, 0, "body kill");
     const one = a.triangles()[0];
     assert.equal(one.color, TANK);
-    assert(Math.abs(one.size - TRIANGLE_SIZE / 2) < 1e-4);
+    assert(Math.abs(one.size - TRIANGLE_SIZE * 0.55) < 1e-4);
     assert.equal(one.pushFactor, 0.5);
     assert.equal(one.maxHealth, 30);
     await a.command("admin_summon", "Triangle", "1", "~0", "~0");
     await a.ticks(25);
-    assert.equal(a.triangles().length, 1, "Reload 0 keeps one triangle");
-    console.log("PASS claim by the body; the limit is 1 + Reload");
+    assert.equal(a.triangles().length, 1, "Health Regen 0 keeps one triangle");
+    console.log("PASS claim by the body; the limit is 1 + Health Regen");
 
-    await a.command("bot_me", "star", "00000030");
-    await until(() => a.state.camera.statLevels[1] === 3, "Reload 3");
+    await a.command("bot_me", "star", "30000000");
+    await until(() => a.state.camera.statLevels[7] === 3, "Health Regen 3");
     for (let i = 0; i < 2; ++i) await claimAt(a, 0, 0, `body kill ${i + 2}`);
     const size = a.player().size;
-    const radius = { normal: size * 2.2 + TRIANGLE_SIZE, wide: size * 4.8 + TRIANGLE_SIZE, tight: size + TRIANGLE_SIZE + 10 };
+    const radius = { normal: size * 2.2 + TRIANGLE_SIZE, wide: (size * 4.8 + TRIANGLE_SIZE) * 1.1, tight: size + TRIANGLE_SIZE + 10 };
     await expectRadius(a, 0, radius.normal, "default ring");
     // A triangle on the ring is killed by an orbiting triangle, not the body.
     await claimAt(a, Math.round(radius.normal), 0, "kill by an orbiting triangle");
     for (let i = 0; i < 2; ++i) await a.command("admin_summon", "Triangle", "1", "~0", "~0");
     await a.ticks(25);
-    assert.equal(a.triangles().length, 4, "Reload 3 keeps four triangles");
-    console.log("PASS claim by a triangle; four with Reload 3");
+    assert.equal(a.triangles().length, 4, "Health Regen 3 keeps four triangles");
+    console.log("PASS claim by a triangle; four with Health Regen 3");
 
     await expectRadius(a, 0, radius.normal, "default ring with four");
     await expectRadius(a, LEFT, radius.wide, "left button widens");
@@ -161,7 +161,7 @@ try {
 
     const slow = await turnRate(a);
     assert(Math.abs(slow - .06 * a.state.camera.movementSpeed) < .006, `turn ${slow} vs ${a.state.camera.movementSpeed}`);
-    await a.command("bot_me", "star", "07500039");
+    await a.command("bot_me", "star", "37500009");
     await until(() => a.state.camera.statLevels[0] === 9 && a.state.camera.statLevels[6] === 7, "Movement 9, Max Health 7");
     await a.ticks(5);
     const fast = await turnRate(a);

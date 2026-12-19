@@ -97,11 +97,11 @@ module.exports = function makeLiveTankTable(base) {
     add(73, "Glacier", [barrel({ size: 130, width: 30, reload: 2 }, ice), barrel({ size: 120, delay: 0.15, reload: 2 }, ice),
         ornament(100, { width: 24, color: 19 }),
     ], { fieldFactor: 0.8 });
-    // Star keeps the original triangle ring and Reload-based limit.
+    // Star's ring capacity scales with Health Regen. It has no barrels to reload.
     add(74, "Star", [], {
         fieldFactor: 0.9, preAddon: "star", flags: { ...base[0].flags, canClaimTriangles: true },
-        upgradeMessage: "Kill triangles to claim them. Left click widens their orbit, right click tightens it",
-    }, { 0: 10, 1: 7, 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
+        upgradeMessage: "Claim 1 triangle plus 1 per Health Regen point. Left click widens the orbit, right click tightens it.",
+    }, { 0: 10, 1: 0, 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
 
     // Store the Sandbox edges separately. The shared catalog defaults to the
     // original upgrade tree, without changing the count used by the protocol.

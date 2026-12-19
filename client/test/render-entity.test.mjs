@@ -91,14 +91,14 @@ test('Predator unlock glides to the moving player without a respawn zoom', () =>
 
 test('only newly captured Star triangles shrink and they keep their full opacity', () => {
     const { shape, renderer, state } = entityScene(readFixture('wasm-flash'));
-    const size = 55 * Math.SQRT1_2 / 2;
+    const original = 55 * Math.SQRT1_2, size = original * 0.55;
     const claim = shape(100, 3, 2, 100, 100, 1, 0, 1 | (1 << 10), { size, sides: 3 });
     const other = shape(100, 4, 2, 200, 100, 1, 0, 1, { size, sides: 3 });
     let previous = Infinity;
     for (let age = 0; age <= 320; age += 40) {
         renderer.prepareFrame(state, 1920, 1080, 100 + age, 0.04);
         assert.ok(claim.renderSize < previous);
-        if (!age) assert.equal(claim.renderSize, size * 2);
+        if (!age) assert.equal(claim.renderSize, original);
         assert.equal(claim.renderOpacity, 1);
         assert.equal(claim.size, size);
         assert.equal(other.renderSize, size);

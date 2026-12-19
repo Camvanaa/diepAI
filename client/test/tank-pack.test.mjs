@@ -282,7 +282,7 @@ test("Tyrant only launches rockets with F, even after a full idle or auto-fire r
     assert.equal(manual.tank.styleData.values.flags & 4, 0, "rocket fire ends spawn protection");
 });
 
-test("Star uses Smasher guards with outer-to-inner speeds of 9x, 3x and 1x", () => {
+test("Star has three equal guards at 1.5x, 1x and 0.5x Smasher speed", () => {
     const smasher = spawn(36);
     const ref = smasher.tank.children.find(e => e.physicsData.values.sides === 6);
     const before = ref.positionData.values.angle;
@@ -291,30 +291,66 @@ test("Star uses Smasher guards with outer-to-inner speeds of 9x, 3x and 1x", () 
     assert.ok(step > 0);
     const { tank, run } = spawn(74);
     assert.equal(tank.definition.name, "Star");
-    const guards = tank.children.filter(e => e.physicsData.values.sides === 5)
-        .sort((a, b) => b.physicsData.values.size - a.physicsData.values.size);
+    const guards = tank.children.filter(e => e.physicsData.values.sides === 5);
     assert.equal(guards.length, 3);
     const initial = guards.map(g => g.positionData.values.angle);
     run(0);
     guards.forEach((g, i) => {
         assert.equal(g.styleData.values.color, ref.styleData.values.color);
-        const size = tank.physicsData.values.size * [1.37, 1.32, 1.22][i] * Math.SQRT1_2;
+        const size = tank.physicsData.values.size * 1.37 * Math.SQRT1_2;
         assert.ok(Math.abs(g.physicsData.values.size - size) < 1e-6);
-        assert.ok(Math.abs(g.positionData.values.angle - initial[i] - step * [9, 3, 1][i]) < 1e-6);
+        assert.ok(Math.abs(g.positionData.values.angle - initial[i] - step * [1.5, 1, 0.5][i]) < 1e-6);
     });
     tank.setTank(0);
     assert.ok(guards.every(g => !g.hash));
 });
 
-test("Star marks new claims briefly without changing the half-size hitbox or 0.5 push", () => {
+test("Star gives new triangles a 10% larger hitbox throughout the claim animation", () => {
     const { game, tank } = spawn(74);
     tank.onKill(new Triangle(game, false), tank);
     const claimed = game.entities.inner.find(e => e?.relationsData?.values.owner === tank && e.physicsData.values.sides === 3);
     for (let i = 0; i <= 11; i++) {
         if (i) claimed.tick(++game.tick);
         assert.equal(!!(claimed.styleData.values.flags & (1 << 10)), i < 10);
-        assert.equal(claimed.physicsData.values.size, 55 * Math.SQRT1_2 / 2);
+        assert.equal(claimed.physicsData.values.size, 55 * Math.SQRT1_2 / 2 * 1.1);
         assert.equal(claimed.physicsData.values.pushFactor, 0.5);
+    }
+});
+
+test("Star gains one triangle per Health Regen point up to eleven, independently of Reload", () => {
+    const { tank, game } = spawn(74);
+    const camera = tank.cameraEntity;
+    const ammo = () => game.entities.inner.filter(e => e?.relationsData?.values.owner === tank &&
+        e.physicsData.values.sides === 3 && !e.deletionAnimation);
+    assert.equal(tank.definition.stats[1].max, 0);
+    assert.equal(tank.definition.stats[7].max, 10);
+    for (let regen = 0; regen <= 10; regen++) {
+        camera.setStat(7, regen);
+        tank.onKill(new Triangle(game, false), tank);
+        tank.onKill(new Triangle(game, false), tank);
+        assert.equal(ammo().length, 1 + regen);
+    }
+    camera.setStat(7, 2);
+    ammo()[0].tick(++game.tick);
+    assert.equal(ammo().length, 3);
+});
+
+test("Star extends only the left-click orbit by 10%, including the fixed offset", () => {
+    const { tank, game } = spawn(74);
+    tank.onKill(new Triangle(game, false), tank);
+    const ammo = game.entities.inner.find(e => e?.relationsData?.values.owner === tank && e.physicsData.values.sides === 3);
+    const { x, y } = tank.positionData.values;
+    const size = tank.physicsData.values.size, padding = 55 * Math.SQRT1_2;
+    const normal = size * 2.2 + padding, tight = size + padding + 10;
+    for (const [flags, radius] of [[0, normal], [PRIMARY, (size * 4.8 + padding) * 1.1],
+        [RIGHT, tight], [PRIMARY | RIGHT, tight], [0, normal]]) {
+        tank.inputs.flags = flags;
+        for (let i = 0; i < 50; i++) {
+            ammo.applyPhysics();
+            ammo.tick(++game.tick);
+        }
+        const here = ammo.positionData.values;
+        assert.ok(Math.abs(Math.hypot(here.x - x, here.y - y) - radius) < 0.01);
     }
 });
 

@@ -15,11 +15,11 @@
     Object.assign(CUSTOM_ADDONS, {
         star: entity => {
             if (!(entity instanceof $Entity)) return;
-            [1.37, 1.32, 1.22].forEach((size, i) => {
-                const guard = addGuard(entity, size * Math.SQRT1_2);
+            for (let i = 0; i < 3; i++) {
+                const guard = addGuard(entity, 1.37 * Math.SQRT1_2);
                 guard.physicsData.sides = 5;
                 guard.positionData.angle = i * Math.PI * 2 / 15;
-            });
+            }
         },
         megasmasher: entity => {
             if (!(entity instanceof $Entity)) return;

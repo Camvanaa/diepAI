@@ -21,6 +21,7 @@ const FRAME_MS_60 = 1000.0 / 60.0; // Exact WASM smoothing base (16.666666666666
 const PI2 = Math.PI * 2;
 const PREDATOR_ID = 28;
 const STAR_SHRINK_MS = 320;
+const TRIANGLE_SIZE = 55 * Math.SQRT1_2;
 const f32 = Math.fround;
 
 function clamp01(v: number): number {
@@ -204,7 +205,7 @@ export class WorldRenderer {
         if (ent.styleFlags & StyleFlags.starClaim) {
             // The captured triangle replaces a full-size shape without a spawn flash.
             const t = clamp01(ageMs / STAR_SHRINK_MS);
-            ent.renderSize *= 2 - t * t * (3 - 2 * t);
+            ent.renderSize += (TRIANGLE_SIZE - pose.size) * (1 - t * t * (3 - 2 * t));
         } else if (ageMs >= 0 && ageMs < 40.0) {
             // Normal 40ms spawn pop-in opacity ramp.
             lop *= ageMs / 40.0;
