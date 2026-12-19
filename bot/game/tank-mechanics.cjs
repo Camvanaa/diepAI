@@ -83,7 +83,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         tick() {
             const { inputs, barrels, cameraEntity } = this.owner;
             if (inputs.deleted) return;
-            const pressed = inputs.flags & ~this.previous;
+            const pressed = inputs.flags & (~this.previous | (inputs.actionPress ?? 0));
             this.previous = inputs.flags;
             if (pressed & RIGHT) this.scoped = !this.scoped;
             if (pressed & SPECIAL) {

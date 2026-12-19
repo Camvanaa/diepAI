@@ -367,3 +367,71 @@ index 99b6c5e..a3c5d6d 100644
 -    if (hasStyle) if (entity.styleData.state[3]) {w.u8((52 - at) ^ 1); at = 52; w.float(entity.styleData.values.opacity);};
 +    if (hasStyle) if (entity.styleData.state[3] || entity.styleData.values.flags & LANDMINE_OUTLINE) {w.u8((52 - at) ^ 1); at = 52; w.float(opacityFor(entity, camera.cameraData.values.player));};
      if (hasBarrel) if (entity.barrelData.state[1]) {w.u8((53 - at) ^ 1); at = 53; w.float(entity.barrelData.values.reloadTime);};
+diff --git a/src/Client.ts b/src/Client.ts
+index 0fb8a1f..2ddc5dc 100644
+--- a/src/Client.ts
++++ b/src/Client.ts
+@@ -64,6 +64,10 @@ class WSWriterStream extends Writer {
+ export class ClientInputs extends Inputs {
+     /** Used to store flags and apply once a tick. */
+     public cachedFlags = 0;
++    public actionPress = 0;
++    public pendingPress = 0;
++    public lastButtons = 0;
++    public scopePoint: { x: number, y: number } | null = null;
+ 
+     /** Just a place to store whether or not the client is possessing an AI. */
+     public isPossessing = false;
+@@ -173,6 +177,16 @@ export default class Client {
+             this.send(PING_PACKET);
+         } else {
+             if(!this.incomingCache[header]) this.incomingCache[header] = [];
++            // Preserve rising edges before packets are coalesced into a single tick.
++            if (header === ServerBound.Input) {
++                const packet = new Reader(data);
++                packet.at = 1;
++                const buttons = packet.vu() & (InputFlags.rightclick | (1 << 12));
++                const pressed = buttons & ~this.inputs.lastButtons;
++                this.inputs.lastButtons = buttons;
++                this.inputs.pendingPress |= pressed;
++                if (pressed & InputFlags.rightclick) this.inputs.scopePoint = { x: packet.vf(), y: packet.vf() };
++            }
+             if (this.incomingCache[header].length) {
+                 if (header === ServerBound.Input) {
+                     // Otherwise store the flags
+@@ -253,13 +267,14 @@ export default class Client {
+                 const minY = camera.cameraData.values.cameraY - height;
+                 const maxY = camera.cameraData.values.cameraY + height;
+ 
+-                const mouseX = r.vf();
+-                const mouseY = r.vf();
++                const point = (camera.cameraData.values.player as TankBody | null)?.definition?.name === "Predator" ? this.inputs.scopePoint : null;
++                const mouseX = r.vf(), mouseY = r.vf();
+ 
+                 if (!Number.isFinite(mouseX) || !Number.isFinite(mouseY)) break; // Fix NaN recoil exploit
+                 
+-                this.inputs.mouse.x = util.constrain(mouseX, minX, maxX);
+-                this.inputs.mouse.y = util.constrain(mouseY, minY, maxY);
++                const usePoint = point && Number.isFinite(point.x) && Number.isFinite(point.y);
++                this.inputs.mouse.x = util.constrain(usePoint ? point.x : mouseX, minX, maxX);
++                this.inputs.mouse.y = util.constrain(usePoint ? point.y : mouseY, minY, maxY);
+ 
+                 const player = camera.cameraData.values.player;
+                 if (!Entity.exists(player) || !TankBody.isTank(player)) return;
+@@ -565,6 +580,8 @@ export default class Client {
+     }
+ 
+     public tick(tick: number) {
++        this.inputs.actionPress = this.inputs.pendingPress;
++        this.inputs.pendingPress = 0;
+         // Handle client inputs.
+         const movement: VectorAbstract = { x: 0, y: 0 };
+ 
+@@ -590,6 +607,7 @@ export default class Client {
+             } else continue;
+             this.incomingCache[header] = [];
+         }
++        this.inputs.scopePoint = null;
+         if (!this.camera) {
+             if (tick === this.connectTick + 300) {
+                 return this.terminate();

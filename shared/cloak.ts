@@ -118,7 +118,8 @@ export class ActiveCloak {
             if (!landmine) tank.calculateStatData();
         }
         const duration = CLOAK_SECONDS * this.tps;
-        const pressed = held && !this.held;
+        const input = tank.inputs as typeof tank.inputs & { actionPress?: number };
+        const pressed = held && (!this.held || !!((input.actionPress ?? 0) & (manager ? SPECIAL_ACTION : 128)));
         this.held = held;
         if (this.active && (tick - this.started >= duration || (pressed && !manager))) {
             this.end();

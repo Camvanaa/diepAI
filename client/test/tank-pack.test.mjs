@@ -9,6 +9,7 @@ import { packServer } from "../../bot/game/pack-server.mjs";
 const { outputFiles: [bundle] } = await build({
     stdin: { resolveDir: fileURLToPath(new URL("../../diepcustom/src/", import.meta.url)), contents: `
         export { default as Client } from "./Client";
+        export { default as Writer } from "./Coder/Writer";
         export { default as Game } from "./Game";
         export { default as Sandbox } from "./Gamemodes/Sandbox";
         export { default as Camera } from "./Native/Camera";
@@ -254,6 +255,30 @@ test("Stalker and Ranger use 1.6x projectile speed after upgrades", () => {
         run(PRIMARY);
         assert.equal(fired()[0].baseAccel, (20 + 3 * 3) * 1.6);
     }
+});
+
+test("coalesced Predator inputs retain the click direction and rapid right/F re-presses", () => {
+    const { game, tank } = spawn(28);
+    const client = new mod.exports.Client({ send() {} }, game);
+    client.camera = tank.cameraEntity;
+    tank.inputs = client.inputs;
+    const send = (flags, x, y) => client.onMessage(new mod.exports.Writer().u8(1).vu(flags).vf(x).vf(y).write(true), true);
+    const step = () => { client.tick(++game.tick); tank.tick(game.tick); };
+    const camera = client.camera.cameraData.values;
+    const controls = tank.barrels[0].predator;
+    step(); // Leave the initial spectator camera before the first click.
+    send(0, 100, 0);
+    send(RIGHT | F, 0, 100);
+    step();
+    assert.ok(camera.cameraY > 1400, JSON.stringify([camera.cameraY, tank.inputs.flags, tank.inputs.mouse.x, tank.inputs.mouse.y, tank.inputs.actionPress]));
+    assert.equal(controls.selected, controls.stack);
+    step();
+    assert.ok(camera.flags & 1);
+    send(0, 0, 100);
+    send(RIGHT | F, 0, 100);
+    step();
+    assert.equal(camera.flags & 1, 0);
+    assert.equal(controls.selected, controls.burst);
 });
 
 test("Predator locks the world position until a second right click", () => {
