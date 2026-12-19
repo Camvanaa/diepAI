@@ -242,7 +242,7 @@ function stalkerFixture() {
     return { ...scene, bullets, hit };
 }
 
-test("Stalker can take damage while moving unseen, even at close range, for up to 30s", () => {
+test("Stalker can take damage while moving unseen at half speed for up to 15s", () => {
     const { game, body, camera, state, player, frame, tick } = stalkerFixture();
     const enemy = player(200);
     const key = body.hash * 0x10000 + body.id;
@@ -255,7 +255,7 @@ test("Stalker can take damage while moving unseen, even at close range, for up t
     assert.equal(enemy.state.entities.get(key)?.opacity, Math.fround(1 - tps / Math.floor(1.5 * tps)));
     body.inputs.movement.x = 1;
     frame(100 + 2 * tps, right | InputFlags.right);
-    assert.equal(camera.cameraData.values.movementSpeed, speed);
+    assert.equal(camera.cameraData.values.movementSpeed, speed * 0.5);
     assert.equal(body.styleData.values.opacity, 0);
     assert.equal(enemy.state.entities.has(key), false);
     assert.equal(state.entities.get(key)?.opacity, 0.25);
@@ -269,10 +269,27 @@ test("Stalker can take damage while moving unseen, even at close range, for up t
     assert.equal(ai.target, null);
     frame(100 + 2 * tps + 2);
     assert.equal(ai.target, null);
-    frame(100 + 30 * tps - 1);
+    frame(100 + 15 * tps - 1);
     assert.equal(enemy.state.entities.has(key), false);
-    frame(100 + 30 * tps);
+    assert.equal(camera.cameraData.values.movementSpeed, speed * 0.5);
+    frame(100 + 15 * tps);
     assert.equal(enemy.state.entities.get(key)?.opacity, 1);
+    assert.ok(Math.abs(camera.cameraData.values.movementSpeed - speed * 0.75) < 1e-9);
+});
+
+test("Stalker and Manager halve upgraded movement speed from the first fade tick", () => {
+    for (const [id, trigger] of [[stalker, right], [getTankByName("Manager")!.id, SPECIAL_ACTION]]) {
+        const { camera, tick } = fixture(id);
+        const base = camera.cameraData.values.movementSpeed;
+        tick(1, trigger);
+        assert.equal(camera.cameraData.values.movementSpeed, base * 0.5);
+        camera.setStat(Stat.MovementSpeed, 4);
+        const expected = base * 1.07 ** 4 * 0.5;
+        for (let i = 2; i <= 2 * tps; i++) {
+            tick(i, 0);
+            assert.ok(Math.abs(camera.cameraData.values.movementSpeed - expected) < 1e-9);
+        }
+    }
 });
 
 test("Stalker boosts exactly three emitted bullets, including the reveal shot, across reloads", () => {
@@ -283,7 +300,7 @@ test("Stalker boosts exactly three emitted bullets, including the reveal shot, a
     for (let i = 1; i <= 60; ++i) tick(i, fire);
     assert.equal(bullets().length, 2);
     assert.equal(body.styleData.values.opacity, 0);
-    assert.equal(camera.cameraData.values.movementSpeed, base);
+    assert.equal(camera.cameraData.values.movementSpeed, base * 0.5);
     assert.equal(tick(61, fire), 1);
     assert.equal(bullets().length, 3);
     assert.ok(Math.abs(camera.cameraData.values.movementSpeed - base * 0.75) < 1e-9);
@@ -303,7 +320,7 @@ test("Stalker boosts exactly three emitted bullets, including the reveal shot, a
 });
 
 test("manual cancellation and timeout both slow Stalker for 8s and remove the bonus before the barrel fires", () => {
-    for (const [elapsed, flags] of [[2 * tps, right], [30 * tps, 0]]) {
+    for (const [elapsed, flags] of [[2 * tps, right], [15 * tps, 0]]) {
         const { camera, tick, bullets, hit } = stalkerFixture();
         const base = camera.cameraData.values.movementSpeed;
         tick(1);
@@ -351,7 +368,7 @@ test("Stalker slow never transfers to Landmine or starts on disconnect", () => {
     assert.ok(Math.abs(camera.cameraData.values.movementSpeed - base * 0.75) < 1e-9);
     tick(32 * tps, 0);
     tick(1 + 32 * tps);
-    assert.equal(camera.cameraData.values.movementSpeed, base);
+    assert.equal(camera.cameraData.values.movementSpeed, base * 0.5);
     body.inputs.deleted = true;
     tick(2 + 32 * tps);
     assert.equal(camera.cameraData.values.movementSpeed, base);
@@ -359,7 +376,7 @@ test("Stalker slow never transfers to Landmine or starts on disconnect", () => {
 
 test("Stalker and enemies see the same slow during upgrades, class changes and recovery", () => {
     assert.equal(StyleFlags.stalkerSlowed, STALKER_SLOWED);
-    for (const [elapsed, flags] of [[2 * tps, right], [30 * tps, 0]]) {
+    for (const [elapsed, flags] of [[2 * tps, right], [15 * tps, 0]]) {
         const { body, camera, frame, player, state } = stalkerFixture();
         const enemy = player(300);
         const start = 1 + elapsed;

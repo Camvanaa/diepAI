@@ -27,9 +27,9 @@ Click the **right mouse button** once to cloak and again to cancel. Native also 
 
 **Landmine** (from Smasher) gains **1.2× movement speed** immediately and can cloak for **20 seconds**. Taking more than 20% of its starting maximum HP in cumulative damage ends the cloak. Healing does not reset the damage counter. Once fully cloaked, enemies within 600 world units see a faint outline that gets clearer up close. Native hides enemy nameplates and health bars on that outline. Legacy clients draw a translucent tank at the same opacity.
 
-**Stalker** (from Assassin) can cloak for **30 seconds** at normal speed. Taking damage still costs HP but never breaks the cloak. Fully cloaked Stalkers stay hidden even up close. The first **three bullets** fired during each cloak, including during the fade, deal **1.5× normal damage**. The third shot reveals the Stalker immediately. The damage bonus stays with each bullet in flight. Misses count, and holding fire during reload uses no extra shots.
+**Stalker** (from Assassin) can cloak for up to **15 seconds** at **half speed**, starting on the first tick of the fade. Taking damage still costs HP but never breaks the cloak. Fully cloaked Stalkers stay hidden even up close. The first **three bullets** fired during each cloak, including during the fade, deal **1.5× normal damage**. The third shot reveals the Stalker immediately. The damage bonus stays with each bullet in flight. Misses count, and holding fire during reload uses no extra shots.
 
-When the Stalker cancels its cloak, fires its third shot or reaches the time limit, its **movement speed drops by 25% for 8 seconds**. The slow runs during the first 8 seconds of the 30-second cooldown. Movement upgrades still apply during the slow. In Native, the driver and other players see the body darken by 15% until normal speed returns.
+When the Stalker cancels its cloak, fires its third shot or reaches the time limit, it moves at **75% of normal speed for 8 seconds**. The slow runs during the first 8 seconds of the 30-second cooldown. Movement upgrades still apply during the slow. In Native, the driver and other players see the body darken by 15% until normal speed returns.
 
 ### Sandbox weapons and tank balance
 
@@ -39,8 +39,9 @@ The local server above includes the extended Sandbox tree. Spawn in Sandbox, ope
 | --- | --- |
 | Predator | Right click once to lock the scope at a point in the world. Click again to follow the tank. **F** switches between a three-shot burst (default, 1.65× bullet speed) and three simultaneous shots from the same muzzle (1.4×). A burst always finishes. Both modes share the same Reload progress. |
 | Ranger and Stalker | Bullet speed is 1.6×. |
-| Manager | Press **F** to fade out within 1.5 seconds. Launching the fourth new drone reveals the tank and starts a 30-second cooldown. At the six-drone cap, counting pauses until replacements launch. Drones start invisible and fade in over 2 seconds. They move at 1.2× speed during their first second and throughout the owner's cloak, including the fade. The bonuses do not stack. |
+| Manager | Press **F** to fade out within 1.5 seconds. The tank moves at **half speed** from activation until 15 seconds elapse or it launches its fourth new drone, whichever comes first. The timer keeps running at the six-drone cap. Revealing starts a 30-second cooldown. Drones start invisible and fade in over 2 seconds. They move at 1.2× speed during their first second and throughout the owner's cloak, including the fade. The bonuses do not stack. |
 | Overtrapper | One launcher supplies four player-controlled drones. The other supplies four autonomous drones. |
+| Overtrapper and Hybrid | Drones match Overlord’s speed at the same upgrade level (0.8×). The trap and main gun keep their previous speeds. |
 | Falcon | Right click fires the sniper. Left click or **E** fires only the three rear guns. |
 | Tyrant | **F** launches rocket drones in Native. Regular drones replenish automatically. Left click and **E** cannot launch rockets. |
 | Star (formerly Triassassin) | Three black pentagons spin at 1×, 3× and 9× from outside in. Captured triangles have half their previous radius and a push factor of 0.5. Left and right click still widen and tighten their orbit. |

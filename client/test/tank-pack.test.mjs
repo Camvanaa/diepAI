@@ -134,6 +134,7 @@ test("Manager drones keep their one-second launch boost while fading in for two 
 
 test("Manager boosts existing and new drones through the cloak without stacking", () => {
     const { game, tank, run, fired } = spawn(26);
+    const speed = tank.cameraEntity.cameraData.values.movementSpeed;
     run(0, 51);
     const [first] = fired();
     first.tick(game.tick);
@@ -144,6 +145,7 @@ test("Manager boosts existing and new drones through the cloak without stacking"
         if (now > game.tick) run(now % 2 ? PRIMARY : 0);
         // At baseline Reload, two drones already exist and the fourth new one spawns on 226.
         assert.equal(tank.cloak.active, now < 226);
+        assert.equal(tank.cameraEntity.cameraData.values.movementSpeed, now < 226 ? speed / 2 : speed);
         for (const drone of fired()) {
             drone.tick(now);
             const boosted = now < 226 || now - drone.spawnTick < 25;
@@ -155,13 +157,39 @@ test("Manager boosts existing and new drones through the cloak without stacking"
     assert.equal(fired().length, 6);
 });
 
+test("Manager times out after 15s even with a full fleet and cools down from reveal", () => {
+    const { game, tank, run, fired } = spawn(26);
+    const camera = tank.cameraEntity.cameraData.values;
+    const speed = camera.movementSpeed;
+    run(0, 300);
+    assert.equal(fired().length, 6);
+    const [drone] = fired();
+    run(F);
+    run(0, 374);
+    drone.tick(game.tick);
+    assert.equal(tank.styleData.values.opacity, 0);
+    assert.equal(camera.movementSpeed, speed / 2);
+    assert.equal(drone.baseAccel, 20 * 0.8 * 1.2);
+    run(0);
+    drone.tick(game.tick);
+    assert.equal(tank.styleData.values.opacity, 1);
+    assert.equal(camera.movementSpeed, speed);
+    assert.equal(drone.baseAccel, 20 * 0.8);
+    run(0, 747);
+    run(F);
+    assert.equal(tank.cloak.active, false);
+    run(0);
+    run(F);
+    assert.equal(camera.movementSpeed, speed / 2);
+});
+
 test("Manager counts only four new drones, then waits 30 seconds for another F press", () => {
     const { tank, run, fired } = spawn(26);
     run(0, 300);
     assert.equal(fired().length, 6);
     assert.equal(tank.styleData.values.opacity, 1);
     run(F);
-    run(0, 800);
+    run(0, 100);
     assert.equal(tank.styleData.values.opacity, 0);
     assert.equal(fired().length, 6);
     for (let i = 1; i <= 4; i++) {
@@ -179,6 +207,28 @@ test("Manager counts only four new drones, then waits 30 seconds for another F p
     assert.ok(tank.cloak.active);
     run(0, 37);
     assert.equal(tank.styleData.values.opacity, 0);
+});
+
+test("Hybrid and both Overtrapper launchers match Overlord drone speed at every upgrade", () => {
+    for (let level = 0; level <= 7; level++) {
+        const drones = id => {
+            const { tank, run, fired } = spawn(id);
+            tank.cameraEntity.setStat(4, level);
+            run(0);
+            return fired().filter(d => d.barrelEntity.definition.bullet.type === "drone");
+        };
+        const [overlord] = drones(12);
+        const hybrid = drones(25), overtrapper = drones(33);
+        assert.equal(hybrid.length, 1);
+        assert.equal(overtrapper.length, 2);
+        for (const drone of [...hybrid, ...overtrapper]) {
+            assert.equal(drone.baseAccel, overlord.baseAccel);
+            assert.equal(drone.ai.movementSpeed, overlord.ai.movementSpeed);
+            assert.equal(drone.ai.aimSpeed, overlord.ai.aimSpeed);
+        }
+    }
+    assert.equal(tanks[25].barrels[0].bullet.speed, 0.7);
+    assert.equal(tanks[33].barrels[0].bullet.speed, 2);
 });
 
 test("Overtrapper splits eight drones between manual and autonomous steering", () => {

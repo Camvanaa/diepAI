@@ -130,9 +130,13 @@ module.exports = function makeLiveTankTable(base) {
     }
     live[28].postAddon = "predator";
     live[28].upgradeMessage = "Right click toggles the scope. Press F to switch between burst and stacked fire.";
+    const overlordSpeed = live[12].barrels.find(b => b.bullet.type === "drone").bullet.speed;
+    live[25] = { ...base[25], barrels: base[25].barrels.map(b => b.bullet.type === "drone"
+        ? { ...b, bullet: { ...b.bullet, speed: overlordSpeed } } : b) };
     live[26] = { ...base[26], barrels: base[26].barrels.map(b => ({ ...b, droneCount: 6 })) };
     live[33] = { ...base[33], maxHealth: 72, barrels: base[33].barrels.map(b => b.bullet.type === "drone"
-        ? { ...b, droneCount: 4, canControlDrones: b.angle < PI, bullet: { ...b.bullet, damage: 0.72, health: 2 } } : b) };
+        ? { ...b, droneCount: 4, canControlDrones: b.angle < PI,
+            bullet: { ...b.bullet, speed: overlordSpeed, damage: 0.72, health: 2 } } : b) };
     live[50] = { ...base[50], maxHealth: 120, speed: 1.325, postAddon: "autotwinsmasher",
         stats: base[50].stats.map((s, i) => i === 1 || i === 4 ? { ...s, max: 0 } : s) };
     return {

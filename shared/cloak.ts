@@ -65,7 +65,7 @@ export class ActiveCloak {
         return this.tank.definition.name === "Stalker" && this.tank.game.tick < this.slowedUntil;
     }
     get speed(): number {
-        if (this.active && this.tank.definition.name === "Landmine") return 1.2;
+        if (this.active) return this.tank.definition.name === "Landmine" ? 1.2 : 0.5;
         if (this.slowed) return 1 - STALKER_SLOW_PERCENT / 100;
         return 1;
     }
@@ -99,7 +99,7 @@ export class ActiveCloak {
         tank.styleData.opacity = 1;
         const slow = revealed && tank.definition.name === "Stalker";
         if (slow) this.slowedUntil = tank.game.tick + STALKER_SLOW_SECONDS * this.tps;
-        if (slow || tank.definition.name === "Landmine") tank.calculateStatData();
+        tank.calculateStatData();
         if (revealed && !tank.inputs.deleted && tank.healthData.values.health > 0) {
             const penalty = slow ? ` -${STALKER_SLOW_PERCENT}% speed for ${STALKER_SLOW_SECONDS}s.` : "";
             tank.cameraEntity.getClient()?.notify(`Cloak ended.${penalty} Ready in ${COOLDOWN_SECONDS}s.`, 0x000000, 2000, "cloak");
@@ -115,10 +115,10 @@ export class ActiveCloak {
             this.slowedUntil = 0;
             if (!landmine) tank.calculateStatData();
         }
-        const duration = (landmine ? 20 : 30) * this.tps;
+        const duration = (landmine ? 20 : 15) * this.tps;
         const pressed = held && !this.held;
         this.held = held;
-        if (this.active && !manager && (pressed || tick - this.started >= duration)) {
+        if (this.active && (tick - this.started >= duration || (pressed && !manager))) {
             this.end();
             return;
         }
@@ -139,7 +139,7 @@ export class ActiveCloak {
             this.shots = 0;
             this.damage = 0;
             this.damageLimit = tank.healthData.values.maxHealth / 5;
-            if (landmine) tank.calculateStatData();
+            tank.calculateStatData();
         }
         const elapsed = tick - this.started;
         // At 25 Hz the last tick within 1.5 seconds is tick 37.
