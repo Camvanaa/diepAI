@@ -31,7 +31,17 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             }
         }
     }
-    Object.assign(AddonById, { megasmasher: MegaSmasherArmor, cell: CellArmor, autotwinsmasher: TwinSmasherTurrets });
+    class StarBase extends Addon {
+        constructor(owner) {
+            super(owner);
+            for (let i = 0; i < 3; i++) {
+                const guard = this.createGuard(5, 1.42 - 0.1 * i, i * Math.PI * 2 / 15, 0.01 * 3 ** i);
+                guard.styleData.values.color = 18; // Black
+                guard.styleData.values.borderWidth = 2;
+            }
+        }
+    }
+    Object.assign(AddonById, { star: StarBase, megasmasher: MegaSmasherArmor, cell: CellArmor, autotwinsmasher: TwinSmasherTurrets });
 
     // Install effects on the hit entity only. Use simulation ticks rather than a
     // timer per projectile; invisible spectators and spawn protection are respected.
@@ -276,12 +286,12 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
     }
 
-    // Triassassin: a triangle killed by the body or by one of its triangles joins an evenly
+    // Star: a triangle killed by the body or by one of its triangles joins an evenly
     // spaced ring around the body, up to 1 + Reload. Triangles gain half of what each Body
     // Damage and Max Health point gives the body; the ring turns with the movement speed.
     const RELOAD = 1, BODY_DAMAGE = 5, MAX_HEALTH = 6;
     const NO_OWN_TEAM_COLLISION = 8, CAN_ESCAPE_ARENA = 256, HIDDEN_HEALTHBAR = 1;
-    const TAU = 2 * Math.PI, TRIANGLE_SIZE = 55 * Math.SQRT1_2;
+    const TAU = 2 * Math.PI, RING_PADDING = 55 * Math.SQRT1_2;
     const rings = new WeakMap();
     const ringOf = (tank) => {
         let ring = rings.get(tank);
@@ -319,8 +329,8 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
         ring.reorder = false;
         const inputs = tank.inputs, active = !inputs.deleted, size = tank.physicsData.values.size;
-        const radius = active && inputs.attemptingRepel() ? size + TRIANGLE_SIZE + 10
-            : active && inputs.attemptingShot() ? size * 4.8 + TRIANGLE_SIZE : size * 2.2 + TRIANGLE_SIZE;
+        const radius = active && inputs.attemptingRepel() ? size + RING_PADDING + 10
+            : active && inputs.attemptingShot() ? size * 4.8 + RING_PADDING : size * 2.2 + RING_PADDING;
         ring.radius = ring.radius < 0 ? radius : ring.radius + (radius - ring.radius) * 0.3;
         ring.omega = 0.06 * tank.cameraEntity.cameraData.values.movementSpeed;
         ring.phase = (ring.phase + ring.omega) % TAU;
@@ -336,9 +346,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             position.y = shape.positionData.values.y;
             position.angle = shape.positionData.values.angle;
             physics.sides = 3;
-            physics.size = TRIANGLE_SIZE;
+            physics.size = RING_PADDING * 0.5;
             physics.flags |= NO_OWN_TEAM_COLLISION | CAN_ESCAPE_ARENA;
-            physics.pushFactor = 4;
+            physics.pushFactor = 0.5;
             physics.absorbtionFactor = 1;
             this.relationsData.values.owner = tank;
             this.relationsData.values.team = tank.relationsData.values.team;

@@ -1,0 +1,113 @@
+import makeLiveTankTable from "./tank-pack.cjs";
+import installTankMechanics from "./tank-mechanics.cjs";
+
+export const mechanics = `var liveTankMechanics = (${installTankMechanics.toString()})({
+  Addon, AddonById, AI, AutoTurret, AutoTurretMiniDefinition, Barrel, Bullet, ClientCamera,
+  ColorsHexCode, Drone, Entity, Inputs, LivingEntity, ObjectEntity, TankBody, Trap
+});`;
+
+export function patchDamageIndicator(replace) {
+    // Keep HP loss, regen timing, kills and credit on the engine's original path.
+    replace("  receiveDamage(source, amount) {", "  receiveDamage(source, amount, showIndicator = true) {", 2);
+    replace("    super.receiveDamage(source, amount);", "    super.receiveDamage(source, amount, showIndicator);");
+    replace("    if (this.lastDamageAnimationTick !== this.game.tick && !(this.styleData.values.flags & 128 /* hasNoDmgIndicator */)) {",
+        "    if (showIndicator && this.lastDamageAnimationTick !== this.game.tick && !(this.styleData.values.flags & 128 /* hasNoDmgIndicator */)) {");
+}
+
+// Share the release pack with the model-free server. Keep the training table unchanged.
+export function packServer(source, { bots = true, legacy = false } = {}) {
+    function replace(needle, replacement, count = 1) {
+        if (source.split(needle).length - 1 !== count) throw new Error(`Unexpected integration site: ${needle}`);
+        source = source.replaceAll(needle, () => replacement);
+    }
+    // Keep one catalog for /api/tanks and the wire tank count, but assign tanks
+    // from the room-specific tables. In particular, DuelArena inherits SandboxArena.
+    replace("var TankDefinitions = TankDefinitions_default;",
+        `var { catalog: TankDefinitions, standard: StandardTankDefinitions, sandbox: SandboxTankDefinitions } = (${makeLiveTankTable.toString()})(TankDefinitions_default);
+function tankDefinitionsForMode(gamemode) {
+  return gamemode === "sandbox" ? SandboxTankDefinitions : StandardTankDefinitions;
+}`);
+    replace("var getTankById = function(id) {\n  return (id < 0 ? DevTankDefinitions_default[~id] : TankDefinitions[id]) || null;",
+        `var getTankById = function(id, gamemode) {
+  const table = gamemode === undefined ? TankDefinitions : tankDefinitionsForMode(gamemode);
+  return (id < 0 ? DevTankDefinitions_default[~id] : table[id]) || null;`);
+    replace("  setTank(id) {\n    for", `  setTank(id) {
+    const tank = getTankById(id, this.game.gamemode);
+    if (!tank && TankDefinitions[id]?.sandboxOnly) return;
+    for`);
+    replace("    const tank = getTankById(id);\n    const camera = this.cameraEntity;", "    const camera = this.cameraEntity;");
+    // esbuild disambiguates the same local names differently in each entry point.
+    const id = source.match(/const (tankId\d*) = r\.vi\(\) \^ TANK_XOR;/)?.[1];
+    if (!id) throw new Error("Missing upgrade input");
+    replace(`        const definition = getTankById(player.currentTank);\n        const ${id} = r.vi() ^ TANK_XOR;\n        const tankDefinition = getTankById(${id});`,
+        `        const definition = player.definition;\n        const ${id} = r.vi() ^ TANK_XOR;\n        const tankDefinition = getTankById(${id}, this.game.gamemode);`);
+    replace("              tank = (tank + TankDefinitions_default2.length - 1) % TankDefinitions_default2.length;\n              while (!TankDefinitions_default2[tank] || TankDefinitions_default2[tank]?.flags.devOnly && this.accessLevel < 3 /* FullAccess */) {\n                tank = (tank + TankDefinitions_default2.length - 1) % TankDefinitions_default2.length;",
+        `              const table = tankDefinitionsForMode(this.game.gamemode);
+              tank = (tank + table.length - 1) % table.length;
+              while (!table[tank] || table[tank].flags.devOnly && this.accessLevel < 3 /* FullAccess */) {
+                tank = (tank + table.length - 1) % table.length;`);
+    const lookup = source.match(/var getTankByName = function\((tankName\d*)\)/)?.[1];
+    if (!lookup) throw new Error("Missing tank lookup");
+    replace(`var getTankByName = function(${lookup}) {\n  return TankDefinitions.find(`,
+        `var getTankByName = function(${lookup}, gamemode) {\n  return tankDefinitionsForMode(gamemode).find(`);
+    replace("    const tankDef = getTankByName(tankNameArg);", "    const tankDef = getTankByName(tankNameArg, client.game.gamemode);");
+    if (bots) replace("  for (const t of TankDefinitions_default2) if (t) byId2.set(t.id, t.upgrades);",
+        "  for (const t of StandardTankDefinitions) if (t) byId2.set(t.id, t.upgrades);");
+
+    const encodedTank = "var TANK_XOR = magicNum % TankCount;";
+    replace(encodedTank, `${encodedTank}\n${mechanics}`);
+    patchDamageIndicator(replace);
+
+    const shoot = '    switch (this.definition.bullet.type) {\n      case "skimmer":';
+    replace(shoot, `    switch (this.definition.bullet.type) {
+      case "rocketdrone":
+      case "contaminator":
+        projectile = new liveTankMechanics.ArmedDrone(this, this.tank, tankDefinition, angle);
+        break;
+      case "split":
+        projectile = new liveTankMechanics.SplittingCell(this, this.tank, tankDefinition, angle);
+        break;
+      case "rpg":
+        projectile = new liveTankMechanics.TrapRocket(this, this.tank, tankDefinition, angle);
+        break;
+      case "poison":
+      case "frozen":
+        projectile = new liveTankMechanics.StatusRound(this, this.tank, tankDefinition, angle);
+        break;
+      case "skimmer":`);
+    replace('this.barrelEntity.definition.bullet.type === "minion";', `this.barrelEntity.definition.bullet.type === "minion" ||
+      this.barrelEntity.definition.bullet.type === "contaminator";`);
+    // Rocket drones are manual, regular drones still auto-replenish. Key E only sets left click.
+    replace("this.attemptingShot = this.tank.inputs.attemptingShot();",
+        "this.attemptingShot = this.definition.fireInput ? !!(this.tank.inputs.flags & this.definition.fireInput) : this.tank.inputs.attemptingShot();");
+    // Firing a dedicated weapon ends spawn protection just like a primary shot.
+    replace("this.inputs.attemptingShot() || this.inputs.movement.magnitude > 0",
+        "this.inputs.attemptingShot() || this.barrels.some(b => b.definition.fireInput && b.attemptingShot) || this.inputs.movement.magnitude > 0");
+    // Retain a brief F tap across coalesced input packets, like left and right click.
+    replace("this.inputs.cachedFlags |= flags & 3553;", "this.inputs.cachedFlags |= flags & (3553 | 4096);");
+    if (legacy) {
+        // The pinned engine predates the common Trap constructor change.
+        const spawn = "this.baseSpeed = barrel.bulletAccel / 2 + 30 - Math.random() * barrel.definition.bullet.scatterRate;";
+        replace(spawn, "this.physicsData.values.size *= 1.3;\n    " + spawn);
+    }
+    replace("        LivingEntity.handleCollision(entityA, entityB);",
+        `        if (entityA.tankPackHit || entityB.tankPackHit) liveTankMechanics.statusCollision(entityA, entityB);
+        else LivingEntity.handleCollision(entityA, entityB);`);
+
+    const colorExpr = "entity.styleData.values.color === 2 /* Tank */ && !(entity.relationsData && entity.relationsData.values.team === (camera.cameraData.values.player && camera.cameraData.values.player.relationsData && camera.cameraData.values.player.relationsData.values.team)) ? 15 /* EnemyTank */ : entity.styleData.values.color";
+    replace(colorExpr, "liveTankMechanics.packetColor(camera, entity)", 2);
+    if (!bots) return source;
+
+    // Resolve human commands from the live table. bot_vs, AI class selection and
+    // policy layout still use the original roster/Fleet; new tanks have no autopilot.
+    replace("  for (const [name, id] of Object.entries(TANK_ID)) if (normName(name) === q && id >= 0) return { id, name };",
+        "  for (const entry of TankDefinitions) if (entry && !entry.flags.devOnly && normName(entry.name) === q) return entry;");
+    replace("  const tank = tankByName(tankArg ?? \"\");\n  if (!tank) return `Unknown tank '${tankArg ?? \"\"}'`;",
+        "  const tank = tankByName(tankArg ?? \"\");\n  if (!tank) return `Unknown tank '${tankArg ?? \"\"}'`;\n" +
+        '  if (tank.sandboxOnly && m.game.gamemode !== "sandbox") return "This tank is only available in Sandbox";');
+    replace("function parseBuild(digits, tank) {\n  if (!/^\\d{8}$/.test(digits)) return null;\n  const limits = statLimits(tank);",
+        "function parseBuild(digits, tank) {\n  if (!/^\\d{8}$/.test(digits)) return null;\n  const limits = getTankById(tank).stats.map((s) => s.max);");
+    replace("    const limits = statLimits(tank.id);", `    const limits = tank.stats.map((s) => s.max);
+    if (!buildArg) for (let i = 0; i < build2.length; ++i) build2[i] = Math.min(build2[i], limits[i]);`);
+    return source;
+}

@@ -20,7 +20,14 @@
 - 发布：北京时间 15:53:48 欧服（`sandbox-tanks-00d0317995b4`）、15:56:54 上海服（`sandbox-tanks-f81df591ea5b`）。两服均在空服时只替换 `app/server.js` 和 `app/client/loader.js`。上海把沙盒限定叠加到毒伤反馈包 `75afa50b1e50`，现有 Native 和 `/mix` 已包含沙盒选车逻辑，未覆盖触屏前端。两服公网房间列表、车型数据及加载器校验通过，默认模型与信念权重不变。
 - 回滚：在对应主机的 `/opt/diep-game/releases/<发布名>/previous/` 备份中核对哈希，空服时成对原子换回 `app/server.js` 和 `app/client/loader.js`，再重启 `diep-game`。上海回滚到 `75afa50b1e50`，保留此前的毒伤反馈与触屏更新。
 
-## Triassassin（2026-12-13，仅上海）
+## 当前沙盒平衡改动
+
+- Star 沿用 Triassassin 的 ID 74、升级路线、收编上限及轨道半径。三层黑色五边形底座从外到内每个游戏刻分别旋转 0.01、0.03、0.09 弧度。环绕三角形尺寸减半，击退系数为 0.5。
+- Falcon 的狙击主炮由右键控制，左键和 E 自动开火只控制尾炮。Native 客户端用 F 发射 Tyrant 的火箭无人机，普通无人机仍会自动补充。
+- 所有陷阱尺寸增大 30%，包括 Blaster 的分裂陷阱。隐身、破隐和减速规则见 [README](README.md#landmine-and-stalker-cloaks)。
+- 本地试玩使用 `node client/test/serve-teams.mjs 18196`。带模型的开发服使用 `node bot/build.mjs --live` 生成 `bot/out/live-server.js`。两个入口共用 `bot/game/pack-server.mjs`，仅在沙盒允许选择扩展车型。
+
+## Triassassin（2026-12-13 上海历史版本）
 
 - 本地设计的沙盒车型，ID 74，排在 Smasher 的沙盒升级列表最后（`[38, 50, 51, 56, 64, 74]`）；普通树、1v1、Spec 和 FFA 都不能选。本体是没有炮管和附件的圆，血量 72，移速系数 1，视野 0.9。加点上限：移速、体伤、血量、回血 10，装填 7，子弹三项 0。定义在 [`bot/game/tank-pack.cjs`](bot/game/tank-pack.cjs)，机制在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。
 - 本体或它的三角撞死三角形时，若已有三角少于 1 + 装填点数，就像 Necromancer 收方块那样把它收为己方三角；满了则正常击杀。三角在圆周上等距排开并旋转，数量变化时按当前角度重新排位，转动相位连续。

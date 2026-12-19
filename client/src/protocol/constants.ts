@@ -60,6 +60,7 @@ export const enum InputFlags {
     gamepad = 1 << 9,
     switchtank = 1 << 10,
     adblock = 1 << 11,
+    launchRocketDrone = 1 << 12,
 }
 
 export const enum ComponentBit {
@@ -92,7 +93,6 @@ export const enum CameraFlags {
     usesCameraCoords = 1 << 0,
     showingDeathStats = 1 << 1,
     gameWaitingStart = 1 << 2,
-    stalkerSlowed = 1 << 3,
 }
 
 export const enum StyleFlags {
@@ -105,6 +105,7 @@ export const enum StyleFlags {
     showsAboveParent = 1 << 6,
     hasNoDmgIndicator = 1 << 7,
     landmineOutline = 1 << 8,
+    stalkerSlowed = 1 << 9,
 }
 
 export const enum PositionFlags {
@@ -156,6 +157,7 @@ export const enum ColorId {
     EnemyTank = 15,
     NecromancerSquare = 16,
     Fallen = 17,
+    Black = 18,
     PoisonGlow = 20,
 }
 

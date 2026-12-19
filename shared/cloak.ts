@@ -5,8 +5,7 @@ import type { Entity } from "../diepcustom/src/Native/Entity";
 // An additional bit in the existing style varint. Older clients still get
 // the distance-dependent opacity, even if they don't draw the outline.
 export const LANDMINE_OUTLINE = 1 << 8;
-// Camera flag sent only to the driver while the post-cloak slow applies.
-export const STALKER_SLOWED = 1 << 3;
+export const STALKER_SLOWED = 1 << 9;
 const DETECTION_RADIUS = 600;
 const FADE_SECONDS = 2;
 const COOLDOWN_SECONDS = 30;
@@ -99,7 +98,7 @@ export class ActiveCloak {
         const duration = (landmine ? 20 : 30) * this.tps;
         const pressed = held && !this.held;
         this.held = held;
-        if (this.active && (!held || tick - this.started >= duration)) {
+        if (this.active && (pressed || tick - this.started >= duration)) {
             this.end();
             return;
         }
@@ -113,13 +112,13 @@ export class ActiveCloak {
             }
             if (this.readyAt) {
                 this.readyAt = 0;
-                if (!held) tank.cameraEntity.getClient()?.notify("Cloak ready.", 0x000000, 1500, "cloak");
+                if (!pressed) tank.cameraEntity.getClient()?.notify("Cloak ready.", 0x000000, 1500, "cloak");
             }
-            if (!held) return;
+            if (!pressed) return;
             this.started = tick;
             this.shots = 0;
             this.damage = 0;
-            this.damageLimit = tank.healthData.values.maxHealth / 10;
+            this.damageLimit = tank.healthData.values.maxHealth / 5;
             if (landmine) tank.calculateStatData();
         }
         const elapsed = tick - this.started;

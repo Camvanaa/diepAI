@@ -2,6 +2,7 @@ import { PlayerPredictor } from "../input/predictor";
 import {
     ArenaFlags,
     CameraFlags,
+    ColorId,
     ComponentBit,
     PhysicsFlags,
     PositionFlags,
@@ -99,7 +100,6 @@ export class WorldRenderer {
     public uiScale = 1.0;
     private camInitialized = false;
     private cameraPlayerKey = 0;
-    private slowedPlayerKey = 0;
     private leaderInitialized = false;
     private smoothLeaderX = 0;
     private smoothLeaderY = 0;
@@ -157,7 +157,6 @@ export class WorldRenderer {
     public resetCamera(): void {
         this.camInitialized = false;
         this.cameraPlayerKey = 0;
-        this.slowedPlayerKey = 0;
         this.camX = this.camY = 0;
         this.arenaEdges.left = this.arenaEdges.top = this.arenaEdges.right = this.arenaEdges.bottom = 0;
         this.gridBlend = 0;
@@ -330,7 +329,6 @@ export class WorldRenderer {
         const cam = state.camera;
         const player = state.getPlayer();
         const selfPlayerKey = cam ? cam.playerKey : 0;
-        this.slowedPlayerKey = cam && (cam.cameraFlags & CameraFlags.stalkerSlowed) ? selfPlayerKey : 0;
 
         const usePredPos =
             inputCtx !== undefined &&
@@ -722,10 +720,12 @@ export class WorldRenderer {
         }
 
         if ((e.styleFlags & StyleFlags.isVisible) !== 0 && e.sides > 0) {
-            const entry = this.palette.get(e.color, e.key === this.slowedPlayerKey);
+            const entry = this.palette.get(e.color, !!(e.styleFlags & StyleFlags.stalkerSlowed));
             const softStroke = this.config.strokeSoftColor;
             let fill = entry.fill;
             let stroke = softStroke ? entry.stroke : this.palette.solidStrokeColor;
+            // A fine rim separates the three overlapping black pentagons.
+            if (e.color === ColorId.Black && e.sides === 5) stroke = "#292929";
 
             // f200 resolves root style for both effects. Damage is continuous; flash then tints fill.
             if (rootDmgFlash > 0) {

@@ -33,10 +33,11 @@ module.exports = function makeLiveTankTable(base) {
         barrel({ angle: PI, size: 65, reload: 1.5, recoil: 1.1, addon: "trapLauncher" }, { type: "trap", sizeRatio: 0.8, health: 2, speed: 2, lifeLength: 4 }),
     ], { fieldFactor: 0.9 });
     add(59, "Falcon", [
-        barrel({ size: 120, reload: 2, recoil: 0.1 }, { health: 1.1, speed: 1.4 }),
+        barrel({ size: 120, reload: 2, recoil: 0.1, fireInput: 1 << 7 }, { health: 1.1, speed: 1.4 }),
         ...[3.665191429188092, 2.6179938779914944].map(angle => barrel({ angle, size: 80, delay: 0.5, recoil: 2 }, { damage: 0.2, lifeLength: 0.5 })),
         barrel({ angle: PI, size: 85, delay: 0.25 }, { damage: 0.2, lifeLength: 0.5 }),
-    ], { fieldFactor: 0.8, postAddon: "pronounced" });
+    ], { fieldFactor: 0.8, postAddon: "pronounced",
+        upgradeMessage: "Right click fires the sniper. Left click or E fires the rear guns." });
     add(60, "Machine Gun II", [barrel({ size: 115, reload: 0.38, isTrapezoid: true }, { damage: 0.7, scatterRate: 3 })],
         { levelRequirement: 30, upgrades: [61, 69] });
     const flame = { type: "flame", health: 50, damage: 0.25 };
@@ -50,13 +51,13 @@ module.exports = function makeLiveTankTable(base) {
     const rocketDrone = { type: "rocketdrone", health: 4.5, damage: 0.72, speed: 0.15, absorbtionFactor: 0.1 };
     add(63, "Tyrant", [
         ...[-PI / 2, PI / 2].flatMap((angle, i) => [
-            barrel({ angle, size: 70, reload: 20, isTrapezoid: true, droneCount: 1, canControlDrones: false }, rocketDrone),
-            barrel({ angle, size: 60, width: 31, reload: i ? 4 : 7, isTrapezoid: true, trapezoidDirection: PI, droneCount: 0, canControlDrones: false },
+            barrel({ angle, size: 70, reload: 20, isTrapezoid: true, droneCount: 1, canControlDrones: false, fireInput: 1 << 12 }, rocketDrone),
+            barrel({ angle, size: 60, width: 31, reload: i ? 4 : 7, isTrapezoid: true, trapezoidDirection: PI, droneCount: 0, canControlDrones: false, fireInput: 1 << 12 },
                 { ...rocketDrone, health: i ? 4 : 4.5, damage: 0.7, speed: 0.3 }),
         ]),
         ...[PI, 0].map(angle => barrel({ angle, size: 70, reload: 0.75, isTrapezoid: true, droneCount: 12, canControlDrones: true },
             { type: "drone", sizeRatio: 0.6, health: 1.25, damage: 0.2, speed: 0.8, lifeLength: -1 })),
-    ], { upgradeMessage: "Use your left mouse button to control the drones", fieldFactor: 0.9 },
+    ], { upgradeMessage: "Press F to launch rocket drones. Left click controls normal drones.", fieldFactor: 0.9 },
     { 2: ["Drone Damage", 7], 3: ["Drone Health", 7], 4: ["Drone Speed", 7] });
     add(64, "Cell", [barrel({ size: 0, width: 96.6, reload: 30, droneCount: 1, canControlDrones: false },
         { type: "split", splitParams: { maxSplitCount: 2, splitBulletCount: 2, splitAngle: 0.52359877, sizeRatio: 0.75 }, speed: 0.5, lifeLength: -1 })],
@@ -96,10 +97,9 @@ module.exports = function makeLiveTankTable(base) {
     add(73, "Glacier", [barrel({ size: 130, width: 30, reload: 2 }, ice), barrel({ size: 120, delay: 0.15, reload: 2 }, ice),
         ornament(100, { width: 24, color: 19 }),
     ], { fieldFactor: 0.8 });
-    // Local design (not in the snapshot): a plain body whose claimed triangles orbit it,
-    // see tank-mechanics.cjs. Reload sets the triangle limit (1 + points).
-    add(74, "Triassassin", [], {
-        fieldFactor: 0.9, flags: { ...base[0].flags, canClaimTriangles: true },
+    // Star keeps the original triangle ring and Reload-based limit.
+    add(74, "Star", [], {
+        fieldFactor: 0.9, preAddon: "star", flags: { ...base[0].flags, canClaimTriangles: true },
         upgradeMessage: "Kill triangles to claim them. Left click widens their orbit, right click tightens it",
     }, { 0: 10, 1: 7, 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
 

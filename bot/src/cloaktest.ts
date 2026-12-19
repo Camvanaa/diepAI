@@ -13,7 +13,7 @@ import { getTankByName } from "../../diepcustom/src/Const/TankDefinitions";
 import Writer from "../../diepcustom/src/Coder/Writer";
 import { tps } from "../../diepcustom/src/config";
 import { WorldState } from "../../client/src/protocol/state";
-import { CameraFlags, StyleFlags } from "../../client/src/protocol/constants";
+import { StyleFlags } from "../../client/src/protocol/constants";
 import { decodePacket } from "../../client/src/protocol/decoder";
 import { encode, newSelfState, OBS_DIM } from "../../env/src/obs";
 import { LANDMINE_OUTLINE, STALKER_SLOWED } from "../../shared/cloak";
@@ -58,7 +58,7 @@ function fixture(tank = landmine) {
     return { game, body, camera, state, player, tick, frame };
 }
 
-test("only holding secondary cloaks, including while moving, with a non-stacking speed bonus", () => {
+test("secondary click toggles cloak, including while moving, with a non-stacking speed bonus", () => {
     const { body, camera, tick } = fixture();
     const base = camera.cameraData.values.movementSpeed;
     for (let i = 1; i <= 400; i++) assert.equal(tick(i, 0), 1);
@@ -70,9 +70,10 @@ test("only holding secondary cloaks, including while moving, with a non-stacking
     assert.equal(tick(401 + 2 * tps, right | InputFlags.right), 0);
     const boosted = camera.cameraData.values.movementSpeed;
     assert.ok(Math.abs(boosted - base * 1.07 ** 3 * 1.2) < 1e-9);
-    assert.equal(tick(460, 0), 1);
+    assert.equal(tick(459, 0), 0);
+    assert.equal(tick(460), 1);
     assert.ok(Math.abs(camera.cameraData.values.movementSpeed - boosted / 1.2) < 1e-9);
-    assert.equal(tick(460 + 30 * tps - 1), 1);
+    assert.equal(tick(460 + 30 * tps - 1, 0), 1);
     tick(460 + 30 * tps);
     assert.equal(tick(460 + 32 * tps), 0);
 });
@@ -83,15 +84,17 @@ test("20s cap includes the fade, then 30s of cooldown even if still held", () =>
     assert.equal(tick(20 * tps), 0);
     assert.equal(tick(20 * tps + 1), 1);
     assert.equal(tick(50 * tps), 1);
-    tick(50 * tps + 1);
-    assert.equal(tick(51 * tps + 1), 0.5);
+    assert.equal(tick(51 * tps + 1), 1); // Holding through cooldown never toggles again.
+    tick(51 * tps + 2, 0);
+    tick(51 * tps + 3);
+    assert.equal(tick(52 * tps + 3, 0), 0.5);
 });
 
-test("accumulated damage must exceed 10% of maximum health, healing does not erase damage", () => {
+test("accumulated damage must exceed 20% of maximum health, healing does not erase damage", () => {
     const { body, camera, tick, player } = fixture();
     const attacker = player(400).body;
     const base = camera.cameraData.values.movementSpeed;
-    const limit = body.healthData.values.maxHealth / 10;
+    const limit = body.healthData.values.maxHealth / 5;
     tick(1);
     body.receiveDamage(attacker, limit / 2);
     body.healthData.health = body.healthData.values.maxHealth;
@@ -140,6 +143,9 @@ test("real camera packets disclose the outline per enemy and update when only th
     frame(53);
     assert.equal(near.state.entities.has(key), false);
     frame(54, 0);
+    assert.equal(near.state.entities.has(key), false);
+    assert.equal(far.state.entities.get(key)?.opacity, Math.fround(0.0875));
+    frame(55);
     assert.equal(near.state.entities.get(key)?.opacity, 1);
     assert.equal(far.state.entities.get(key)!.styleFlags & LANDMINE_OUTLINE, 0);
 });
@@ -249,7 +255,7 @@ test("Stalker boosts exactly three emitted bullets, including the reveal shot, a
     assert.ok(Math.abs(camera.cameraData.values.movementSpeed - base * 0.75) < 1e-9);
     tick(61 + 8 * tps);
     assert.equal(camera.cameraData.values.movementSpeed, base);
-    assert.equal(tick(61 + 30 * tps - 1), 1);
+    assert.equal(tick(61 + 30 * tps - 1, 0), 1);
     tick(61 + 30 * tps);
     for (let i = 1; i <= 90; ++i) tick(61 + 30 * tps + i, fire);
     assert.equal(bullets().length, 7);
@@ -257,11 +263,12 @@ test("Stalker boosts exactly three emitted bullets, including the reveal shot, a
     assert.equal(body.styleData.values.opacity, 1);
 });
 
-test("release and timeout both slow Stalker for 8s and remove the bonus before the barrel fires", () => {
-    for (const [elapsed, flags] of [[2 * tps, 0], [30 * tps, right]]) {
+test("manual cancellation and timeout both slow Stalker for 8s and remove the bonus before the barrel fires", () => {
+    for (const [elapsed, flags] of [[2 * tps, right], [30 * tps, 0]]) {
         const { camera, tick, bullets, hit } = stalkerFixture();
         const base = camera.cameraData.values.movementSpeed;
         tick(1);
+        tick(2, 0);
         assert.equal(tick(1 + elapsed, flags | InputFlags.leftclick), 1);
         assert.deepEqual(bullets().map(hit), [22]);
         assert.ok(Math.abs(camera.cameraData.values.movementSpeed - base * 0.75) < 1e-9);
@@ -276,8 +283,9 @@ test("release and timeout both slow Stalker for 8s and remove the bonus before t
 test("Stalker slow scales with movement upgrades without stacking or delaying cooldown", () => {
     const { camera, tick } = stalkerFixture();
     const upgraded = camera.cameraData.values.movementSpeed * 1.07 ** 3;
-    tick(1);
-    tick(2, 0); // Releasing during the fade also counts.
+    tick(0);
+    tick(1, 0);
+    tick(2); // A second click during the fade also counts.
     camera.setStat(Stat.MovementSpeed, 3);
     for (let i = 1; i < 8 * tps; i++) {
         tick(2 + i, i % 2 ? right : 0);
@@ -285,7 +293,7 @@ test("Stalker slow scales with movement upgrades without stacking or delaying co
     }
     tick(2 + 8 * tps);
     assert.ok(Math.abs(camera.cameraData.values.movementSpeed - upgraded) < 1e-9);
-    assert.equal(tick(2 + 30 * tps - 1), 1);
+    assert.equal(tick(2 + 30 * tps - 1, 0), 1);
     tick(2 + 30 * tps);
     assert.equal(tick(2 + 31 * tps), 0.5);
 });
@@ -296,11 +304,13 @@ test("Stalker slow never transfers to Landmine or starts on disconnect", () => {
     body.setTank(stalker);
     const base = camera.cameraData.values.movementSpeed;
     tick(1);
-    tick(1 + 2 * tps, 0);
+    tick(2, 0);
+    tick(1 + 2 * tps);
     body.setTank(landmine);
     assert.equal(camera.cameraData.values.movementSpeed, landmineSpeed);
     body.setTank(stalker);
     assert.ok(Math.abs(camera.cameraData.values.movementSpeed - base * 0.75) < 1e-9);
+    tick(32 * tps, 0);
     tick(1 + 32 * tps);
     assert.equal(camera.cameraData.values.movementSpeed, base);
     body.inputs.deleted = true;
@@ -308,18 +318,23 @@ test("Stalker slow never transfers to Landmine or starts on disconnect", () => {
     assert.equal(camera.cameraData.values.movementSpeed, base);
 });
 
-test("the driver's slow indicator follows the speed penalty through upgrades, class changes and expiry", () => {
-    assert.equal(CameraFlags.stalkerSlowed, STALKER_SLOWED);
-    for (const [elapsed, flags] of [[2 * tps, 0], [30 * tps, right]]) {
+test("Stalker and enemies see the same slow during upgrades, class changes and recovery", () => {
+    assert.equal(StyleFlags.stalkerSlowed, STALKER_SLOWED);
+    for (const [elapsed, flags] of [[2 * tps, right], [30 * tps, 0]]) {
         const { body, camera, frame, player, state } = stalkerFixture();
         const enemy = player(300);
         const start = 1 + elapsed;
-        const indicator = () => !!(state.camera!.cameraFlags & CameraFlags.stalkerSlowed);
+        const key = body.hash * 0x10000 + body.id;
+        const indicator = () => {
+            const slowed = !!(state.getPlayer()!.styleFlags & StyleFlags.stalkerSlowed);
+            assert.equal(!!(enemy.state.entities.get(key)!.styleFlags & StyleFlags.stalkerSlowed), slowed);
+            return slowed;
+        };
         frame(1);
+        frame(2, 0);
         assert.equal(indicator(), false);
         frame(start, flags);
         assert.equal(indicator(), true);
-        assert.equal(enemy.state.camera!.cameraFlags & CameraFlags.stalkerSlowed, 0);
         camera.setStat(Stat.MovementSpeed, 2);
         frame(start + 1, 0);
         assert.equal(indicator(), true);
@@ -346,8 +361,8 @@ test("the enemy camera sees Stalker return on the third shot, even when all thre
         frame(now, fire);
         assert.equal(bullets().length, shot);
         assert.equal(enemy.state.entities.has(key), shot === 3);
-        assert.equal(!!(state.camera!.cameraFlags & CameraFlags.stalkerSlowed), shot === 3);
-        assert.equal(enemy.state.camera!.cameraFlags & CameraFlags.stalkerSlowed, 0);
+        assert.equal(!!(state.getPlayer()!.styleFlags & StyleFlags.stalkerSlowed), shot === 3);
+        if (shot === 3) assert.ok(enemy.state.entities.get(key)!.styleFlags & StyleFlags.stalkerSlowed);
         for (let i = 1; i < 30; i++) tick(now + i);
     }
     assert.equal(enemy.state.entities.get(key)?.opacity, 1);

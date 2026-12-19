@@ -285,10 +285,12 @@ export class InputController {
             }
 
             this.keys.add(e.code);
+            if (e.code === "KeyF" && !e.repeat) this.sendImmediate(performance.now());
         });
 
         window.addEventListener("keyup", (e) => {
             this.keys.delete(e.code);
+            if (e.code === "KeyF") this.sendImmediate(performance.now());
             if (e.code === "KeyU") this.holdUpgradePreview = false;
             if (e.code === "KeyM") this.holdMaxStat = false;
         });
@@ -392,6 +394,7 @@ export class InputController {
         }
 
         if (k.has("KeyK")) flags |= InputFlags.levelup;
+        if (k.has("KeyF")) flags |= InputFlags.launchRocketDrone;
         if (k.has("Backslash")) flags |= InputFlags.switchtank;
         if (k.has("Semicolon")) flags |= InputFlags.godmode;
         if (k.has("KeyO")) flags |= InputFlags.suicide;

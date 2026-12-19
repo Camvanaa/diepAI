@@ -74,7 +74,7 @@ test('nearby cloaked Landmine draws only one faint stroke for both guards and th
     assert.equal(circles, 1);
 });
 
-test('the slow dims only the local body, preserving damage flashes and the shared team color', () => {
+test('the slow dims the flagged body in both player and enemy views, preserving damage flashes and the shared team color', () => {
     const { shape, state, capture } = circleScene(readFixture('wasm-flash'));
     const tank = shape(100, 3, 2, 0, 0, 1, 0, 1);
     shape(100, 4, 2, 60, 0, 0, 3, 1); // Child with the same color.
@@ -86,12 +86,16 @@ test('the slow dims only the local body, preserving damage flashes and the share
     const dimmed = ['00718f', '0097bf'];
     // Sample fully opaque entities after the 40ms spawn fade.
     assert.deepEqual(capture(150), [...normal, ...normal, ...normal]);
-    camera.cameraFlags = 1 << 3;
+    tank.styleFlags |= 1 << 9;
     assert.deepEqual(capture(170), [...normal, ...dimmed, ...normal]);
+    camera.playerKey = entityKey(5); // View the slowed Stalker from another tank.
+    tank.color = 15;
+    assert.deepEqual(capture(180), [...normal, '993135', 'cd4247', ...normal]);
+    tank.color = 2;
     tank.lastDamageMs = 190;
     assert.deepEqual(capture(190), ['ffffff', 'ffffff', 'ffffff', 'ffffff', ...normal]);
     assert.deepEqual(capture(330), [...normal, ...dimmed, ...normal]);
-    camera.cameraFlags = 0;
+    tank.styleFlags &= ~(1 << 9);
     assert.deepEqual(capture(350), [...normal, ...normal, ...normal]);
 });
 
@@ -261,6 +265,10 @@ test('physical input resets retain C/E and server replies advance spin without a
     assert.equal(input.step(1 / 60, 0).flags, 145);
     input.resetHeld();
     assert.equal(input.computeFlags(), 1, 'release movement and mouse buttons, not the E switch');
+    input.keys.add('KeyF');
+    assert.equal(input.computeFlags(), 1 | (1 << 12), 'F has its own trigger alongside auto-fire');
+    input.keys.delete('KeyF');
+    assert.equal(input.computeFlags(), 1, 'E cannot hold the rocket trigger');
     assert.equal(input.autoSpin, true, 'C is a switch, not a held key');
     now = 1750;
     input.onServerUpdate(now);
