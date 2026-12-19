@@ -47,6 +47,139 @@ function spawn(id, game = new Game(Sandbox, "Sandbox")) {
     return { game, tank, run, fired };
 }
 
+function flameFixture(points = 7) {
+    const { game, tank, run, fired } = spawn(61);
+    const { tank: victim } = spawn(0, game);
+    victim.setInvulnerability(true);
+    victim.setInvulnerability(false);
+    victim.regenPerTick = 0;
+    tank.cameraEntity.setStat(2, points);
+    run(PRIMARY);
+    const flames = fired(), start = game.tick;
+    const hit = (shot = flames[0]) => {
+        shot.positionData.x = victim.positionData.values.x + 10;
+        shot.positionData.y = victim.positionData.values.y;
+        game.entities.handleCollision(shot, victim);
+    };
+    const embers = () => victim.children.filter(e => e.styleData.values.color === 21);
+    const hp = () => victim.healthData.values.health;
+    function advance(age, shot) {
+        game.tick = start + age;
+        if (shot) hit(shot);
+        victim.applyPhysics();
+    }
+    return { game, tank, victim, flames, hit, embers, hp, advance };
+}
+
+test("both Flame Thrower barrels burn six times at 10% of upgraded base damage", () => {
+    for (let points = 0; points <= 7; points++) {
+        const { tank, victim, flames, hit, hp, advance } = flameFixture(points);
+        const shot = flames[points % 2], base = 7 + points * 3;
+        const health = hp(), original = victim.applyPhysics;
+        tank.cameraEntity.setStat(2, 7 - points);
+        hit(shot);
+        assert.equal(health - hp(), base * 0.25);
+        shot.destroy(false);
+        const pulses = [];
+        for (let age = 0; age <= 90; age++) {
+            const before = hp();
+            advance(age);
+            if (hp() === before) continue;
+            assert.ok(Math.abs(before - hp() - base * 0.1) < 1e-6);
+            pulses.push(age);
+        }
+        assert.deepEqual(pulses, [13, 25, 38, 50, 63, 75]);
+        assert.equal(victim.applyPhysics, original);
+    }
+});
+
+test("repeated flame hits extend the burn without stacking or delaying its next pulse", () => {
+    const { flames, victim, hit, embers, advance, hp } = flameFixture();
+    const original = victim.applyPhysics;
+    hit();
+    const pulses = [];
+    for (let age = 0; age <= 104; age++) {
+        const before = hp();
+        advance(age, age === 20 ? flames[1] : null);
+        if (age === 20) {
+            assert.equal(before - hp(), 7, "second direct hit");
+        } else if (hp() < before) {
+            pulses.push(age);
+            assert.ok(Math.abs(before - hp() - 2.8) < 1e-6);
+        }
+        assert.equal(embers().length, age < 95 ? 4 : 0);
+    }
+    assert.deepEqual(pulses, [13, 25, 38, 50, 63, 75, 88]);
+    assert.equal(victim.applyPhysics, original);
+});
+
+test("burn squares match each muzzle, spread out, fade and disappear without collisions", () => {
+    for (const index of [0, 1]) {
+        const { flames, victim, hit, embers, advance } = flameFixture();
+        const shot = flames[index];
+        hit(shot);
+        advance(0);
+        const squares = embers();
+        assert.equal(squares.length, 4);
+        for (const e of squares) {
+            assert.equal(e.isPhysical, false);
+            assert.ok(e.relationsData.values.parent === victim);
+            assert.equal(e.physicsData.values.sides, 4);
+            assert.equal(e.physicsData.values.size, shot.physicsData.values.size);
+        }
+        const first = squares[0], pos = first.positionData.values;
+        advance(5);
+        const near = Math.hypot(pos.x, pos.y), alpha = first.styleData.values.opacity;
+        advance(16);
+        assert.ok(Math.hypot(pos.x, pos.y) > near);
+        assert.ok(first.styleData.values.opacity < alpha);
+        for (let i = 17; i <= 75; i++) advance(i);
+        assert.ok(squares.every(e => !e.hash));
+        assert.equal(embers().length, 0);
+    }
+});
+
+test("allies and protected tanks cannot be ignited and burn particles never expose a cloak", () => {
+    for (const ally of [true, false]) {
+        const { tank, victim, hit, embers, hp, advance } = flameFixture();
+        if (ally) victim.relationsData.team = tank.relationsData.values.team;
+        else victim.setInvulnerability(true);
+        const before = hp();
+        hit();
+        victim.setInvulnerability(false);
+        for (let i = 0; i <= 75; i++) {
+            advance(i);
+            assert.equal(embers().length, 0);
+        }
+        assert.equal(hp(), before);
+    }
+    const { victim, hit, advance, embers } = flameFixture();
+    victim.setTank(21);
+    hit();
+    advance(0);
+    assert.ok(embers().length);
+    victim.cloak.update(true);
+    advance(1);
+    assert.equal(embers().length, 0);
+    victim.cloak.end();
+    advance(2);
+    assert.ok(embers().length);
+});
+
+test("a lethal burn credits the original shooter after the flame disappears", () => {
+    const { tank, victim, flames, hit, advance, embers, hp } = flameFixture();
+    const kills = [];
+    tank.onKill = (enemy, weapon) => kills.push([enemy, weapon]);
+    victim.healthData.health = 9;
+    hit();
+    flames[0].destroy(false);
+    for (let i = 0; i <= 13; i++) advance(i);
+    assert.equal(hp(), 0);
+    assert.equal(kills.length, 1);
+    assert.ok(kills[0][0] === victim && kills[0][1] === flames[0]);
+    assert.equal(embers().length, 0);
+});
+
 test("Stalker and Ranger use 1.6x projectile speed after upgrades", () => {
     for (const id of [21, 22]) {
         const { tank, run, fired } = spawn(id);
@@ -317,6 +450,35 @@ test("drones and turrets drop all three cloaks immediately, through fading and o
     }
 });
 
+test("Auto Smasher uses one rotating twin mount during idle, target switches and staggered fire", () => {
+    const { game, tank, weapon, player, scan, ai } = targetingFixture(50);
+    const barrels = tank.children.filter(e => e.barrelData);
+    assert.equal(tank.children.filter(e => e.ai).length, 1);
+    assert.equal(barrels.length, 2);
+    assert.ok(barrels.every(e => e.tank === weapon && e.relationsData.values.parent === weapon));
+    assert.deepEqual(barrels.map(b => b.definition.offset), [-12, 12]);
+    const turn = () => {
+        scan(1);
+        tank.tick(game.tick);
+        assert.ok(barrels.every(b => b.positionData.values.angle === 0));
+        assert.equal(barrels[0].positionData.values.y, -barrels[1].positionData.values.y);
+    };
+    turn();
+    const first = player(350), second = player(-500);
+    turn();
+    turn();
+    assert.ok(ai.target === first);
+    first.healthData.health = 0;
+    turn();
+    turn();
+    assert.ok(ai.target === second);
+    assert.ok(Math.abs(Math.abs(weapon.positionData.values.angle) - Math.PI) < 1e-6);
+    for (let i = 0; i < 18; i++) turn();
+    const bullets = game.entities.inner.filter(e => e instanceof Bullet && e.tank === weapon);
+    assert.deepEqual(bullets.map(b => b.barrelEntity.definition.offset), [-12, 12, -12, 12, -12, 12]);
+    assert.equal(bullets[1].spawnTick - bullets[0].spawnTick, 2);
+});
+
 test("Auto 3 drops a player outside its turret arc and selects a reachable target", () => {
     const { player, place, scan, ai } = targetingFixture(41);
     const enemy = player(350);
@@ -406,7 +568,7 @@ test("Smasher upgrades change movement and incoming knockback independently of o
     collider.positionData.x = tank.positionData.values.x - 10;
     for (const [id, speed, absorption] of [
         [38, 1.15, 0.8], [50, 1.15, 0.8], [51, 1.2, 0.8], [56, 1.1, 0.1], [64, 1.15, 0.8],
-        [36, 1, 1], [74, 1, 1], [0, 1, 1],
+        [36, 1, 1], [74, 1, 0.8], [0, 1, 1],
     ]) {
         tank.setTank(id);
         assert.ok(Math.abs(camera.movementSpeed / normalSpeed - speed) < 1e-6);
@@ -468,14 +630,23 @@ test("Star has three equal guards at 1.5x, 1x and 0.5x Smasher speed", () => {
 
 test("Star gives new triangles a 10% larger hitbox throughout the claim animation", () => {
     const { game, tank } = spawn(74);
-    tank.onKill(new Triangle(game, false), tank);
+    const triangle = new Triangle(game, false);
+    tank.onKill(triangle, tank);
     const claimed = game.entities.inner.find(e => e?.relationsData?.values.owner === tank && e.physicsData.values.sides === 3);
     for (let i = 0; i <= 11; i++) {
         if (i) claimed.tick(++game.tick);
         assert.equal(!!(claimed.styleData.values.flags & (1 << 10)), i < 10);
         assert.equal(claimed.physicsData.values.size, 55 * Math.SQRT1_2 / 2 * 1.1);
-        assert.equal(claimed.physicsData.values.pushFactor, 0.5);
+        assert.equal(claimed.physicsData.values.pushFactor, triangle.physicsData.values.pushFactor);
+        assert.equal(claimed.physicsData.values.absorbtionFactor, 0.5);
     }
+    const other = spawn(0, game).tank;
+    other.positionData.x = claimed.positionData.values.x + 20;
+    claimed.velocity.set({ x: 0, y: 0 });
+    claimed.receiveKnockback(other);
+    other.receiveKnockback(claimed);
+    assert.ok(Math.abs(claimed.velocity.magnitude - 0.5 * other.physicsData.values.pushFactor) < 1e-6);
+    assert.ok(Math.abs(other.velocity.magnitude - triangle.physicsData.values.pushFactor) < 1e-6);
 });
 
 test("Star gains one triangle per Health Regen point up to eleven, independently of Reload", () => {

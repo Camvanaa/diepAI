@@ -42,7 +42,7 @@
                 barrel.defaults();
                 barrel.physicsData.size = 45;
                 barrel.physicsData.sides = 2;
-                barrel.physicsData.width = 25;
+                barrel.physicsData.width = 21;
                 barrel.positionData.y = offset;
                 barrel.positionData.x = 22.5;
                 barrel.styleData.color = 1;

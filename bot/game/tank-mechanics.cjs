@@ -7,8 +7,10 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     const LEFT_CLICK = 1, DAMAGE = 2, PENETRATION = 3;
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
+    const EMBER = 21;
     ColorsHexCode[FROST] = 0xa5f2f3;
     ColorsHexCode[POISON_GLOW] = 0x95ff2e;
+    ColorsHexCode[EMBER] = 0xff852e;
 
     class MegaSmasherArmor extends Addon {
         constructor(owner) {
@@ -22,15 +24,27 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             for (const step of [0, 1, 2, 3, 4, 6]) this.createGuard(6, 1.15, step * Math.PI / 12, 0.1);
         }
     }
-    class TwinSmasherTurrets extends Addon {
+    class TwinAutoTurret extends AutoTurret {
+        constructor(owner) {
+            const barrel = (offset, delay, damage) => ({
+                ...AutoTurretMiniDefinition, size: 45, width: 21, offset, delay, reload: 0.5,
+                bullet: { ...AutoTurretMiniDefinition.bullet, health: 0.65, damage, speed: 2.5 },
+            });
+            super(owner, barrel(-12, 0, 0.5));
+            // Both barrels inherit the same mount angle, target and trigger.
+            this.second = new Barrel(this, barrel(12, 0.25, 0.4));
+            this.second.physicsData.values.flags = this.turret.physicsData.values.flags;
+        }
+        tick(now) {
+            super.tick(now);
+            this.second.calculateStatData();
+        }
+    }
+    class TwinSmasherTurret extends Addon {
         constructor(owner) {
             super(owner);
             this.createGuard(6, 1.15, 0, SMASHER_ROTATION);
-            for (const [offset, delay, damage] of [[-12, 0, 0.5], [12, 0.25, 0.4]]) {
-                const base = new AutoTurret(owner, { ...AutoTurretMiniDefinition, size: 45, width: 21, offset, delay,
-                    reload: 0.5, bullet: { ...AutoTurretMiniDefinition.bullet, health: 0.65, damage, speed: 2.5 } });
-                base.turret.styleData.zIndex += 2;
-            }
+            new TwinAutoTurret(owner);
         }
     }
     class StarBase extends Addon {
@@ -100,7 +114,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         const controls = tank.barrels[0]?.predator;
         return controls && tank.cameraEntity.getClient() ? controls.scoped : !!(tank.inputs.flags & RIGHT);
     }
-    Object.assign(AddonById, { predator: PredatorControls, star: StarBase, megasmasher: MegaSmasherArmor, cell: CellArmor, autotwinsmasher: TwinSmasherTurrets });
+    Object.assign(AddonById, { predator: PredatorControls, star: StarBase, megasmasher: MegaSmasherArmor, cell: CellArmor, autotwinsmasher: TwinSmasherTurret });
 
     // Install effects on the hit entity only. Use simulation ticks rather than a
     // timer per projectile; invisible spectators and spawn protection are respected.
@@ -143,11 +157,73 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         glow.physicsData.pushFactor = -remaining * target.damageReduction;
     }
 
+    function igniteOnHit(flame, settings) {
+        // Snapshot the upgraded damage at launch, before the 0.25 direct-hit multiplier.
+        const damage = flame.damagePerTick / settings.damage * settings.burnDamage;
+        const hit = new WeakSet();
+        flame.tankPackHit = target => {
+            if (hit.has(target) || !alive(target) || !target.damageReduction) return;
+            hit.add(target);
+            const state = effectsFor(target), now = flame.game.tick;
+            const until = now + settings.burnDuration;
+            if (state.burn) {
+                state.burn.until = until;
+                return;
+            }
+            state.burn = {
+                source: flame, damage, until, start: now, interval: settings.burnInterval,
+                next: now + settings.burnInterval, size: flame.physicsData.values.size, embers: [],
+            };
+        };
+    }
+
+    // Reuse four non-physical children. They inherit the victim's visibility and
+    // are rendered as ordinary Flame-sized squares by both clients.
+    function updateBurn(target, state, now) {
+        const burn = state.burn;
+        if (now >= burn.next && burn.next <= burn.until) {
+            burn.next += burn.interval;
+            if (alive(target) && target.damageReduction) {
+                target.receiveDamage(burn.source, burn.damage * target.damageReduction, false);
+            }
+        }
+        const finished = now >= burn.until || !alive(target);
+        const body = target.styleData.values;
+        if (finished || !target.damageReduction || !(body.flags & VISIBLE) || body.opacity <= 0 || target.cloak?.active) {
+            for (const ember of burn.embers) if (ember.hash) ember.destroy(false);
+            burn.embers.length = 0;
+            if (finished) state.burn = null;
+            return;
+        }
+        const radius = target.physicsData.values.size;
+        for (let i = 0; i < 4; i++) {
+            let ember = burn.embers[i];
+            if (!ember?.hash) {
+                ember = burn.embers[i] = new ObjectEntity(target.game);
+                ember.setParent(target);
+                ember.physicsData.values.sides = 4;
+                ember.styleData.values.flags = VISIBLE | DRAW_FIRST | NO_DAMAGE_FLASH;
+                ember.styleData.values.color = EMBER;
+                ember.styleData.values.borderWidth = 2;
+            }
+            // Stagger launches and rotate the emission angle between waves.
+            const age = now - burn.start - i * 5;
+            const t = Math.max(0, age % 20) / 19;
+            const angle = i * Math.PI / 2 + Math.floor(age / 20) * 2.4 - target.positionData.values.angle;
+            const distance = radius * 0.75 + (radius * 0.55 + 3 * burn.size) * t;
+            ember.physicsData.size = burn.size;
+            ember.positionData.x = Math.cos(angle) * distance;
+            ember.positionData.y = Math.sin(angle) * distance;
+            ember.positionData.angle = angle + t * Math.PI;
+            ember.styleData.opacity = Math.min(1, 5 * t, 1.8 * (1 - t), (burn.until - now) / 5);
+        }
+    }
+
     function effectsFor(target) {
         let state = effects.get(target);
         if (state) return state;
         const tank = TankBody.isTank(target), physics = target.applyPhysics, tick = target.tick;
-        state = { poison: new Map(), frost: new Map(), slow: 1, glow: null };
+        state = { poison: new Map(), frost: new Map(), slow: 1, glow: null, burn: null };
         effects.set(target, state);
         target.applyPhysics = function () {
             const now = this.game.tick;
@@ -157,6 +233,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
                     this.receiveDamage(source, effect.damage * this.damageReduction, false);
                 }
             }
+            if (state.burn) updateBurn(this, state, now);
             syncPoisonGlow(this, state);
             let slow = 0;
             for (const [source, effect] of state.frost) {
@@ -164,7 +241,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
                 else slow += effect.ratio;
             }
             state.slow = 1 - Math.min(slow, 0.9);
-            if (!state.poison.size && !state.frost.size || this.healthData.values.health <= 0) {
+            if ((!state.burn && !state.poison.size && !state.frost.size) || this.healthData.values.health <= 0) {
                 effects.delete(this);
                 this.applyPhysics = physics;
                 if (tank) this.tick = tick;
@@ -447,8 +524,8 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             this.styleData.values.flags |= STAR_CLAIM;
             this.claimUntil = tank.game.tick + 10;
             physics.flags |= NO_OWN_TEAM_COLLISION | CAN_ESCAPE_ARENA;
-            physics.pushFactor = 0.5;
-            physics.absorbtionFactor = 1;
+            physics.pushFactor = shape.physicsData.values.pushFactor;
+            physics.absorbtionFactor = 0.5;
             this.relationsData.values.owner = tank;
             this.relationsData.values.team = tank.relationsData.values.team;
             this.styleData.values.color = tank.rootParent.styleData.values.color;
@@ -544,6 +621,6 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         return ENEMY;
     }
 
-    return { ArmedDrone, SplittingCell, StatusRound, TrapRocket, statusCollision, packetColor, zoomActive,
+    return { ArmedDrone, SplittingCell, StatusRound, TrapRocket, statusCollision, igniteOnHit, packetColor, zoomActive,
         isPlayer, isLiveTarget, canTrack, aimDrone };
 };

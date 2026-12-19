@@ -133,7 +133,8 @@ try {
     const one = a.triangles()[0];
     assert.equal(one.color, TANK);
     assert(Math.abs(one.size - TRIANGLE_SIZE * 0.55) < 1e-4);
-    assert.equal(one.pushFactor, 0.5);
+    assert.equal(one.pushFactor, 8);
+    assert.equal(one.absorbtionFactor, 0.5);
     assert.equal(one.maxHealth, 30);
     await a.command("admin_summon", "Triangle", "1", "~0", "~0");
     await a.ticks(25);

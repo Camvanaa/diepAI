@@ -102,6 +102,11 @@ function tankDefinitionsForMode(gamemode) {
         projectile = new liveTankMechanics.StatusRound(this, this.tank, tankDefinition, angle);
         break;
       case "skimmer":`);
+    // Retain Flame's native flight, fade and collision behavior. Only the live
+    // Flame Thrower carries burn settings, so the developer tank is unaffected.
+    const flame = "projectile = new Flame(this, this.tank, tankDefinition, angle);";
+    replace(flame, `${flame}
+        if (this.definition.bullet.burnDamage) liveTankMechanics.igniteOnHit(projectile, this.definition.bullet);`);
     replace('this.barrelEntity.definition.bullet.type === "minion";', `this.barrelEntity.definition.bullet.type === "minion" ||
       this.barrelEntity.definition.bullet.type === "contaminator";`);
     // Rocket drones are manual, regular drones still auto-replenish. Key E only sets left click.

@@ -40,11 +40,13 @@ module.exports = function makeLiveTankTable(base) {
         upgradeMessage: "Right click fires the sniper. Left click or E fires the rear guns." });
     add(60, "Machine Gun II", [barrel({ size: 115, reload: 0.38, isTrapezoid: true }, { damage: 0.7, scatterRate: 3 })],
         { levelRequirement: 30, upgrades: [61, 69] });
-    const flame = { type: "flame", health: 50, damage: 0.25 };
+    // At 25 Hz, half-second damage pulses alternate between 13 and 12 ticks.
+    const flame = { type: "flame", health: 50, damage: 0.25, burnDamage: 0.1, burnInterval: 12.5, burnDuration: 75 };
     add(61, "Flame Thrower", [
         barrel({ size: 110, width: 40, reload: 0.8, recoil: 0.25 }, flame),
         barrel({ size: 75, width: 24, reload: 0.25, recoil: 0.25, isTrapezoid: true, trapezoidDirection: PI }, flame),
-    ], {}, { 2: ["Flame Damage", 7], 3: ["Flame Penetration", 0], 4: ["Flame Speed", 7] });
+    ], { upgradeMessage: "Ignite targets for 3 seconds. Repeated hits refresh the burn without stacking." },
+    { 2: ["Flame Damage", 7], 3: ["Flame Penetration", 0], 4: ["Flame Speed", 7] });
     add(62, "Barricade", [0, 0.3, 0.6].map((delay, i) =>
         barrel({ size: 100 - i * 20, width: 40, delay, reload: 1.5, recoil: 0.2, addon: "trapLauncher" },
             { type: "trap", sizeRatio: 0.8, health: 1.25, speed: 3.5, lifeLength: 3 })), { fieldFactor: 0.85 });
@@ -99,7 +101,7 @@ module.exports = function makeLiveTankTable(base) {
     ], { fieldFactor: 0.8 });
     // Star's ring capacity scales with Health Regen. It has no barrels to reload.
     add(74, "Star", [], {
-        baseSizeOverride: 50 * 0.85, speed: 1,
+        baseSizeOverride: 50 * 0.85, speed: 1, absorbtionFactor: 0.8,
         fieldFactor: 0.9, preAddon: "star", flags: { ...base[0].flags, canClaimTriangles: true },
         upgradeMessage: "Claim 1 triangle plus 1 per Health Regen point. Left click widens the orbit, right click tightens it.",
     }, { 0: 10, 1: 0, 2: 0, 3: 0, 4: 0, 5: 10, 6: 10, 7: 10 });
