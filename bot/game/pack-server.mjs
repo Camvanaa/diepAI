@@ -3,7 +3,7 @@ import installTankMechanics from "./tank-mechanics.cjs";
 
 export const mechanics = `var liveTankMechanics = (${installTankMechanics.toString()})({
   Addon, AddonById, AI, AutoTurret, AutoTurretMiniDefinition, Barrel, Bullet, ClientCamera,
-  ColorsHexCode, Drone, Entity, Inputs, LivingEntity, ObjectEntity, TankBody, Trap
+  ColorsHexCode, Drone, Entity, Flame, Inputs, LivingEntity, ObjectEntity, TankBody, Trap
 });`;
 
 export function patchDamageIndicator(replace) {
@@ -102,11 +102,11 @@ function tankDefinitionsForMode(gamemode) {
         projectile = new liveTankMechanics.StatusRound(this, this.tank, tankDefinition, angle);
         break;
       case "skimmer":`);
-    // Retain Flame's native flight, fade and collision behavior. Only the live
-    // Flame Thrower carries burn settings, so the developer tank is unaffected.
-    const flame = "projectile = new Flame(this, this.tank, tankDefinition, angle);";
-    replace(flame, `${flame}
-        if (this.definition.bullet.burnDamage) liveTankMechanics.igniteOnHit(projectile, this.definition.bullet);`);
+    // The developer tank keeps its original Flame class.
+    replace("projectile = new Flame(this, this.tank, tankDefinition, angle);",
+        `projectile = this.definition.bullet.burnDamage
+          ? new liveTankMechanics.BurningFlame(this, this.tank, tankDefinition, angle)
+          : new Flame(this, this.tank, tankDefinition, angle);`);
     replace('this.barrelEntity.definition.bullet.type === "minion";', `this.barrelEntity.definition.bullet.type === "minion" ||
       this.barrelEntity.definition.bullet.type === "contaminator";`);
     // Rocket drones are manual, regular drones still auto-replenish. Key E only sets left click.

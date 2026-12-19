@@ -16,6 +16,7 @@ const { outputFiles: [bundle] } = await build({
         export { default as Bullet } from "./Entity/Tank/Projectile/Bullet";
         export { default as Trap } from "./Entity/Tank/Projectile/Trap";
         export { default as Triangle } from "./Entity/Shape/Triangle";
+        export { TeamEntity } from "./Entity/Misc/TeamEntity";
         export { Inputs } from "./Entity/AI";
         export { default as tanks } from "./Const/TankDefinitions";
     ` },
@@ -28,7 +29,7 @@ const { outputFiles: [bundle] } = await build({
 const mod = { exports: {} };
 new Function("module", "require", "__dirname", packServer(bundle.text, { bots: false }))(
     mod, createRequire(import.meta.url), fileURLToPath(new URL("../../diepcustom/", import.meta.url)));
-const { Game, Sandbox, Camera, Tank, Bullet, Trap, Triangle, Inputs, tanks } = mod.exports;
+const { Game, Sandbox, Camera, Tank, Bullet, Trap, Triangle, TeamEntity, Inputs, tanks } = mod.exports;
 const PRIMARY = 1, RIGHT = 1 << 7, F = 1 << 12;
 
 function spawn(id, game = new Game(Sandbox, "Sandbox")) {
@@ -47,12 +48,14 @@ function spawn(id, game = new Game(Sandbox, "Sandbox")) {
     return { game, tank, run, fired };
 }
 
-function flameFixture(points = 7) {
+function flameFixture(points = 7, reload = 0, teamColor) {
     const { game, tank, run, fired } = spawn(61);
     const { tank: victim } = spawn(0, game);
     victim.setInvulnerability(true);
     victim.setInvulnerability(false);
     victim.regenPerTick = 0;
+    if (teamColor !== undefined) TeamEntity.setTeam(new TeamEntity(game, teamColor), tank);
+    tank.cameraEntity.setStat(1, reload);
     tank.cameraEntity.setStat(2, points);
     run(PRIMARY);
     const flames = fired(), start = game.tick;
@@ -61,7 +64,7 @@ function flameFixture(points = 7) {
         shot.positionData.y = victim.positionData.values.y;
         game.entities.handleCollision(shot, victim);
     };
-    const embers = () => victim.children.filter(e => e.styleData.values.color === 21);
+    const embers = () => victim.children.filter(e => e.physicsData.values.sides === 4);
     const hp = () => victim.healthData.values.health;
     function advance(age, shot) {
         game.tick = start + age;
@@ -71,30 +74,91 @@ function flameFixture(points = 7) {
     return { game, tank, victim, flames, hit, embers, hp, advance };
 }
 
-test("both Flame Thrower barrels burn six times at 10% of upgraded base damage", () => {
+test("flames travel 50% farther from each muzzle and lose damage quadratically with distance", () => {
+    function fly(id, speed, index) {
+        const { game, tank, run, fired } = spawn(id);
+        tank.cameraEntity.setStat(4, speed);
+        tank.cameraEntity.setStat(2, 7);
+        run(PRIMARY);
+        const shot = fired()[index], p = shot.positionData.values;
+        const x = p.x, y = p.y, peak = shot.damagePerTick;
+        const distances = [], damage = [];
+        for (let i = 0; i <= 25; i++) {
+            game.tick = shot.spawnTick + i;
+            shot.applyPhysics();
+            shot.tick(game.tick);
+            assert.equal(!!shot.hash, i < 25);
+            if (!shot.hash) break;
+            // Normalize the small random launch-speed variation on each shot.
+            distances.push(Math.hypot(p.x - x, p.y - y) / shot.baseSpeed);
+            damage.push(shot.damagePerTick / peak);
+        }
+        return { distances, damage };
+    }
+    for (const speed of [0, 4, 7]) for (const index of [0, 1]) {
+        const original = fly(-9, speed, index), live = fly(61, speed, index);
+        const range = original.distances.at(-1) * 1.5;
+        assert.ok(original.damage.every(d => d === 1));
+        assert.ok(Math.abs(live.distances[2] - 1) < 1e-6);
+        assert.ok(Math.abs(live.distances.at(-1) - range) < 1e-6);
+        live.distances.forEach((distance, i) => {
+            assert.ok(Math.abs(live.damage[i] - (1 - 0.75 * (distance / range) ** 2)) < 1e-6);
+        });
+        assert.ok(Math.abs(live.damage.at(-1) - 0.25) < 1e-6);
+    }
+});
+
+test("a max-range flame hit deals 25% direct damage and still burns for 5.6", () => {
+    const { game, victim, flames, hp } = flameFixture();
+    const shot = flames[0];
+    for (let age = 0; age < 25; age++) {
+        game.tick = shot.spawnTick + age;
+        shot.applyPhysics();
+        shot.tick(game.tick);
+    }
+    victim.positionData.x = shot.positionData.values.x + 1;
+    victim.positionData.y = shot.positionData.values.y;
+    const before = hp();
+    game.entities.handleCollision(shot, victim);
+    assert.ok(Math.abs(before - hp() - 1.75) < 1e-6);
+    shot.destroy(false);
+    const direct = hp();
+    for (let age = 1; age <= 13; age++) {
+        game.tick++;
+        victim.applyPhysics();
+    }
+    assert.ok(Math.abs(direct - hp() - 5.6) < 1e-6);
+});
+
+test("both barrels burn at 20% of upgraded base damage for 0.5s plus 0.75s per Reload point", () => {
     for (let points = 0; points <= 7; points++) {
-        const { tank, victim, flames, hit, hp, advance } = flameFixture(points);
+        const reload = 7 - points;
+        const { tank, victim, flames, hit, hp, advance, embers } = flameFixture(points, reload);
         const shot = flames[points % 2], base = 7 + points * 3;
         const health = hp(), original = victim.applyPhysics;
         tank.cameraEntity.setStat(2, 7 - points);
+        tank.cameraEntity.setStat(1, 7 - reload);
         hit(shot);
         assert.equal(health - hp(), base * 0.25);
         shot.destroy(false);
         const pulses = [];
-        for (let age = 0; age <= 90; age++) {
+        const duration = 0.5 + 0.75 * reload;
+        for (let age = 0; age <= 150; age++) {
             const before = hp();
             advance(age);
+            assert.equal(embers().length, age < duration * 25 ? 4 : 0);
             if (hp() === before) continue;
-            assert.ok(Math.abs(before - hp() - base * 0.1) < 1e-6);
+            assert.ok(Math.abs(before - hp() - base * 0.2) < 1e-6);
             pulses.push(age);
         }
-        assert.deepEqual(pulses, [13, 25, 38, 50, 63, 75]);
+        const expected = Array.from({ length: Math.floor(duration / 0.5) }, (_, i) => Math.ceil((i + 1) * 12.5));
+        assert.deepEqual(pulses, expected);
         assert.equal(victim.applyPhysics, original);
     }
 });
 
 test("repeated flame hits extend the burn without stacking or delaying its next pulse", () => {
-    const { flames, victim, hit, embers, advance, hp } = flameFixture();
+    const { flames, victim, hit, embers, advance, hp } = flameFixture(7, 2);
     const original = victim.applyPhysics;
     hit();
     const pulses = [];
@@ -105,17 +169,17 @@ test("repeated flame hits extend the burn without stacking or delaying its next 
             assert.equal(before - hp(), 7, "second direct hit");
         } else if (hp() < before) {
             pulses.push(age);
-            assert.ok(Math.abs(before - hp() - 2.8) < 1e-6);
+            assert.ok(Math.abs(before - hp() - 5.6) < 1e-6);
         }
-        assert.equal(embers().length, age < 95 ? 4 : 0);
+        assert.equal(embers().length, age < 70 ? 4 : 0);
     }
-    assert.deepEqual(pulses, [13, 25, 38, 50, 63, 75, 88]);
+    assert.deepEqual(pulses, [13, 25, 38, 50, 63]);
     assert.equal(victim.applyPhysics, original);
 });
 
-test("burn squares match each muzzle, spread out, fade and disappear without collisions", () => {
-    for (const index of [0, 1]) {
-        const { flames, victim, hit, embers, advance } = flameFixture();
+test("different-sized burn squares use orange or the firing team color and stay at most 80% of the flame size", () => {
+    for (const index of [0, 1]) for (const color of [undefined, 3, 4, 5, 6]) {
+        const { flames, victim, hit, embers, advance } = flameFixture(7, 2, color);
         const shot = flames[index];
         hit(shot);
         advance(0);
@@ -125,15 +189,18 @@ test("burn squares match each muzzle, spread out, fade and disappear without col
             assert.equal(e.isPhysical, false);
             assert.ok(e.relationsData.values.parent === victim);
             assert.equal(e.physicsData.values.sides, 4);
-            assert.equal(e.physicsData.values.size, shot.physicsData.values.size);
+            assert.equal(e.styleData.values.color, color ?? 21);
         }
+        const sizes = squares.map(e => e.physicsData.values.size);
+        assert.equal(new Set(sizes).size, 4);
+        assert.equal(Math.max(...sizes), shot.physicsData.values.size * 0.8);
         const first = squares[0], pos = first.positionData.values;
         advance(5);
         const near = Math.hypot(pos.x, pos.y), alpha = first.styleData.values.opacity;
         advance(16);
         assert.ok(Math.hypot(pos.x, pos.y) > near);
         assert.ok(first.styleData.values.opacity < alpha);
-        for (let i = 17; i <= 75; i++) advance(i);
+        for (let i = 17; i <= 50; i++) advance(i);
         assert.ok(squares.every(e => !e.hash));
         assert.equal(embers().length, 0);
     }

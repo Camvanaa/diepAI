@@ -1,13 +1,14 @@
 // Game-only adaptations of the new Camvanaa tank mechanics to the deployed
 // engine. The pack is not loaded into any training or evaluation worker.
 module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurret, AutoTurretMiniDefinition,
-    Barrel, Bullet, ClientCamera, ColorsHexCode, Drone, Entity, Inputs, LivingEntity, ObjectEntity, TankBody, Trap }) {
+    Barrel, Bullet, ClientCamera, ColorsHexCode, Drone, Entity, Flame, Inputs, LivingEntity, ObjectEntity, TankBody, Trap }) {
     const TANK = 2, ENEMY = 15, POISON = 7, FROST = 19, POISON_GLOW = 20;
     const VISIBLE = 1, DRAW_FIRST = 8, STAR = 16, NO_DAMAGE_FLASH = 128, TRAPEZOID = 1;
-    const LEFT_CLICK = 1, DAMAGE = 2, PENETRATION = 3;
+    const LEFT_CLICK = 1, RELOAD = 1, DAMAGE = 2, PENETRATION = 3;
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
     const EMBER = 21;
+    const EMBER_SCALES = [1, 0.6, 0.8, 0.45];
     ColorsHexCode[FROST] = 0xa5f2f3;
     ColorsHexCode[POISON_GLOW] = 0x95ff2e;
     ColorsHexCode[EMBER] = 0xff852e;
@@ -157,28 +158,56 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         glow.physicsData.pushFactor = -remaining * target.damageReduction;
     }
 
-    function igniteOnHit(flame, settings) {
-        // Snapshot the upgraded damage at launch, before the 0.25 direct-hit multiplier.
-        const damage = flame.damagePerTick / settings.damage * settings.burnDamage;
-        const hit = new WeakSet();
-        flame.tankPackHit = target => {
-            if (hit.has(target) || !alive(target) || !target.damageReduction) return;
-            hit.add(target);
-            const state = effectsFor(target), now = flame.game.tick;
-            const until = now + settings.burnDuration;
+    class BurningFlame extends Flame {
+        constructor(barrel, tank, definition, angle) {
+            super(barrel, tank, definition, angle);
+            const settings = barrel.definition.bullet;
+            const reload = tank.cameraEntity.cameraData.values.statLevels.values[RELOAD];
+            this.hits = new WeakSet();
+            this.peakDamage = this.damagePerTick;
+            this.burnDamage = this.peakDamage / settings.damage * settings.burnDamage;
+            this.burnDuration = settings.burnDuration + reload * settings.burnPerReload;
+            this.muzzleX = this.positionData.values.x;
+            this.muzzleY = this.positionData.values.y;
+
+            // Impulse on tick 1, movement from tick 2, collisions before movement.
+            // With 10% drag, n free steps cover speed * (1 - 0.9^n) / 0.1.
+            // Sustain a little thrust after launch to extend that distance while
+            // preserving muzzle speed, lifetime and the original fade.
+            const steps = this.lifeLength - 2;
+            const coast = (1 - 0.9 ** steps) / 0.1;
+            const range = this.baseSpeed * coast * settings.rangeFactor;
+            this.sustain = (range - this.baseSpeed * coast) / (steps - coast);
+            this.rangeSquared = range * range;
+            this.falloff = 1 - settings.endDamageRatio;
+        }
+        tick(now) {
+            super.tick(now);
+            if (now === this.spawnTick + 1) this.baseAccel = this.sustain;
+            const { x, y } = this.positionData.values;
+            const distanceSquared = (x - this.muzzleX) ** 2 + (y - this.muzzleY) ** 2;
+            this.damagePerTick = this.peakDamage * (1 - this.falloff * Math.min(1, distanceSquared / this.rangeSquared));
+        }
+        tankPackHit(target) {
+            if (this.hits.has(target) || !alive(target) || !target.damageReduction) return;
+            this.hits.add(target);
+            const state = effectsFor(target), now = this.game.tick;
+            const until = now + this.burnDuration;
             if (state.burn) {
                 state.burn.until = until;
                 return;
             }
+            const interval = this.barrelEntity.definition.bullet.burnInterval;
+            const teamColor = this.relationsData.values.team?.teamData?.values.teamColor;
             state.burn = {
-                source: flame, damage, until, start: now, interval: settings.burnInterval,
-                next: now + settings.burnInterval, size: flame.physicsData.values.size, embers: [],
+                source: this, damage: this.burnDamage, until, start: now, interval, next: now + interval,
+                size: this.physicsData.values.size * 0.8, color: teamColor ?? EMBER, embers: [],
             };
-        };
+        }
     }
 
     // Reuse four non-physical children. They inherit the victim's visibility and
-    // are rendered as ordinary Flame-sized squares by both clients.
+    // are rendered as ordinary squares by both clients.
     function updateBurn(target, state, now) {
         const burn = state.burn;
         if (now >= burn.next && burn.next <= burn.until) {
@@ -203,15 +232,15 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
                 ember.setParent(target);
                 ember.physicsData.values.sides = 4;
                 ember.styleData.values.flags = VISIBLE | DRAW_FIRST | NO_DAMAGE_FLASH;
-                ember.styleData.values.color = EMBER;
+                ember.styleData.values.color = burn.color;
                 ember.styleData.values.borderWidth = 2;
             }
             // Stagger launches and rotate the emission angle between waves.
-            const age = now - burn.start - i * 5;
+            const age = now - burn.start - i * 3;
             const t = Math.max(0, age % 20) / 19;
             const angle = i * Math.PI / 2 + Math.floor(age / 20) * 2.4 - target.positionData.values.angle;
             const distance = radius * 0.75 + (radius * 0.55 + 3 * burn.size) * t;
-            ember.physicsData.size = burn.size;
+            ember.physicsData.size = burn.size * EMBER_SCALES[i];
             ember.positionData.x = Math.cos(angle) * distance;
             ember.positionData.y = Math.sin(angle) * distance;
             ember.positionData.angle = angle + t * Math.PI;
@@ -621,6 +650,6 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         return ENEMY;
     }
 
-    return { ArmedDrone, SplittingCell, StatusRound, TrapRocket, statusCollision, igniteOnHit, packetColor, zoomActive,
+    return { ArmedDrone, SplittingCell, StatusRound, TrapRocket, BurningFlame, statusCollision, packetColor, zoomActive,
         isPlayer, isLiveTarget, canTrack, aimDrone };
 };
