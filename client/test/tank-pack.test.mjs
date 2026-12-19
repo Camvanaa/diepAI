@@ -48,6 +48,128 @@ function spawn(id) {
     return { game, tank, run, fired };
 }
 
+test("Stalker and Ranger use 1.6x projectile speed after upgrades", () => {
+    for (const id of [21, 22]) {
+        const { tank, run, fired } = spawn(id);
+        tank.cameraEntity.setStat(4, 3);
+        run(PRIMARY);
+        assert.equal(fired()[0].baseAccel, (20 + 3 * 3) * 1.6);
+    }
+});
+
+test("Predator locks the world position until a second right click", () => {
+    const { tank, run } = spawn(28);
+    const camera = tank.cameraEntity.cameraData.values;
+    tank.inputs.mouse.x = 100;
+    run(RIGHT, 3);
+    assert.ok(camera.flags & 1);
+    const locked = [camera.cameraX, camera.cameraY];
+    tank.inputs.mouse.y = 200;
+    tank.positionData.x = 50;
+    run(0, 3);
+    assert.deepEqual([camera.cameraX, camera.cameraY], locked);
+    assert.ok(camera.flags & 1);
+    run(RIGHT, 2);
+    assert.equal(camera.flags & 1, 0);
+});
+
+test("Predator finishes a tapped burst before switching to a synchronized stack", () => {
+    const { run, fired } = spawn(28);
+    run(PRIMARY);
+    run(F, 10);
+    run(PRIMARY, 35);
+    assert.deepEqual(fired().map(b => b.spawnTick), [1, 10, 19, 46, 46, 46]);
+    assert.deepEqual(fired().map(b => b.baseAccel), [33, 33, 33, 28, 28, 28]);
+    const stack = fired().slice(3);
+    for (const b of stack) {
+        assert.equal(b.positionData.values.x, stack[0].positionData.values.x);
+        assert.equal(b.positionData.values.y, stack[0].positionData.values.y);
+        assert.equal(b.movementAngle, stack[0].movementAngle);
+        assert.equal(b.baseSpeed, 58);
+    }
+    run(PRIMARY | F, 45);
+    assert.equal(fired().length, 7);
+    assert.equal(fired()[6].baseAccel, 33);
+});
+
+test("Predator stacked shots share one reload cycle at every Reload level", () => {
+    for (let level = 0; level <= 7; level++) {
+        const { tank, run, fired } = spawn(28);
+        tank.cameraEntity.setStat(1, level);
+        const ticks = Math.ceil(45 * 0.914 ** level);
+        run(F | PRIMARY, ticks);
+        assert.equal(fired().length, 3);
+        run(PRIMARY);
+        assert.deepEqual(fired().map(b => b.spawnTick), [1, 1, 1, ticks + 1, ticks + 1, ticks + 1]);
+    }
+});
+
+test("Predator preserves partial reload progress through an upgrade and a mode change", () => {
+    const { tank, run, fired } = spawn(28);
+    run(PRIMARY, 20);
+    tank.cameraEntity.setStat(1, 7);
+    const remaining = Math.ceil((45 - 20) * 0.914 ** 7);
+    run(PRIMARY | F, remaining);
+    assert.equal(fired().length, 3);
+    run(PRIMARY);
+    assert.equal(fired().length, 6);
+    assert.ok(fired().slice(3).every(b => b.baseAccel === 28));
+});
+
+test("Manager's drones lose the launch boost and cloak after exactly one second", () => {
+    const { run, fired } = spawn(26);
+    run(PRIMARY);
+    const [drone] = fired();
+    drone.tick(drone.spawnTick + 24);
+    assert.equal(drone.styleData.values.opacity, 0);
+    assert.equal(drone.baseAccel, 20 * 0.8 * 1.2);
+    assert.equal(drone.ai.movementSpeed, drone.baseAccel);
+    drone.tick(drone.spawnTick + 25);
+    assert.equal(drone.styleData.values.opacity, 1);
+    assert.equal(drone.baseAccel, 20 * 0.8);
+    assert.equal(drone.ai.aimSpeed, drone.baseAccel);
+});
+
+test("Manager counts only four new drones, then waits 30 seconds for another F press", () => {
+    const { tank, run, fired } = spawn(26);
+    run(0, 300);
+    assert.equal(fired().length, 6);
+    assert.equal(tank.styleData.values.opacity, 1);
+    run(F);
+    run(0, 800);
+    assert.equal(tank.styleData.values.opacity, 0);
+    assert.equal(fired().length, 6);
+    for (let i = 1; i <= 4; i++) {
+        fired()[0].destroy(false);
+        run(0);
+        assert.equal(fired().length, 6);
+        assert.equal(tank.styleData.values.opacity, i === 4 ? 1 : 0);
+        if (i < 4) run(RIGHT, 45);
+    }
+    run(0, 747);
+    run(F);
+    assert.equal(tank.styleData.values.opacity, 1);
+    run(0);
+    run(F);
+    assert.equal(tank.styleData.values.opacity, 0);
+});
+
+test("Overtrapper splits eight drones between manual and autonomous steering", () => {
+    const { tank, run, fired } = spawn(33);
+    run(0, 400);
+    assert.equal(fired().length, 8);
+    assert.equal(fired().filter(d => d.canControlDrones).length, 4);
+    tank.inputs.flags = PRIMARY;
+    for (const drone of fired()) {
+        const { x, y } = drone.positionData.values;
+        Object.assign(tank.inputs.mouse, { x: x + 100, y });
+        drone.ai.state = 1;
+        Object.assign(drone.ai.inputs.mouse, { x, y: y + 100 });
+        drone.tick(401);
+        assert.equal(drone.positionData.values.angle, drone.canControlDrones ? 0 : Math.PI / 2);
+    }
+});
+
 test("Falcon's sniper uses secondary input independently of the three rear barrels", () => {
     const { tank, run, fired } = spawn(59);
     const sniper = tank.barrels[0];

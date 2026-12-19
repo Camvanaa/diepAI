@@ -60,7 +60,7 @@ export const enum InputFlags {
     gamepad = 1 << 9,
     switchtank = 1 << 10,
     adblock = 1 << 11,
-    launchRocketDrone = 1 << 12,
+    specialAction = 1 << 12,
 }
 
 export const enum ComponentBit {

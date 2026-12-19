@@ -83,6 +83,8 @@ function tankDefinitionsForMode(gamemode) {
     // Firing a dedicated weapon ends spawn protection just like a primary shot.
     replace("this.inputs.attemptingShot() || this.inputs.movement.magnitude > 0",
         "this.inputs.attemptingShot() || this.barrels.some(b => b.definition.fireInput && b.attemptingShot) || this.inputs.movement.magnitude > 0");
+    replace("this.definition.flags.zoomAbility && this.inputs.flags & 128 /* rightclick */",
+        "this.definition.flags.zoomAbility && liveTankMechanics.zoomActive(this)");
     // Retain a brief F tap across coalesced input packets, like left and right click.
     replace("this.inputs.cachedFlags |= flags & 3553;", "this.inputs.cachedFlags |= flags & (3553 | 4096);");
     if (legacy) {

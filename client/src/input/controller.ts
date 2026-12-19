@@ -394,7 +394,7 @@ export class InputController {
         }
 
         if (k.has("KeyK")) flags |= InputFlags.levelup;
-        if (k.has("KeyF")) flags |= InputFlags.launchRocketDrone;
+        if (k.has("KeyF")) flags |= InputFlags.specialAction;
         if (k.has("Backslash")) flags |= InputFlags.switchtank;
         if (k.has("Semicolon")) flags |= InputFlags.godmode;
         if (k.has("KeyO")) flags |= InputFlags.suicide;

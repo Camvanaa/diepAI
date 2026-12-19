@@ -16,7 +16,7 @@ import { WorldState } from "../../client/src/protocol/state";
 import { StyleFlags } from "../../client/src/protocol/constants";
 import { decodePacket } from "../../client/src/protocol/decoder";
 import { encode, newSelfState, OBS_DIM } from "../../env/src/obs";
-import { LANDMINE_OUTLINE, STALKER_SLOWED } from "../../shared/cloak";
+import { LANDMINE_OUTLINE, SPECIAL_ACTION, STALKER_SLOWED } from "../../shared/cloak";
 
 const right = InputFlags.rightclick;
 const landmine = getTankByName("Landmine")!.id;
@@ -107,16 +107,36 @@ test("accumulated damage must exceed 20% of maximum health, healing does not era
     assert.equal(tick(32 * tps), 1);
 });
 
-test("switching tank cancels the cloak and leaves Manager passive invisibility intact", () => {
+test("switching tanks cancels the cloak and Manager no longer fades passively", () => {
     const { body, tick } = fixture();
     tick(1);
     assert.equal(tick(1 + 2 * tps), 0);
     body.setTank(getTankByName("Manager")!.id);
     assert.equal(body.styleData.values.flags & LANDMINE_OUTLINE, 0);
-    assert.equal(tick(52, 0), 0.97);
+    assert.equal(tick(52, 0), 1);
     body.setTank(landmine);
     assert.equal(tick(60), 1);
     assert.equal(tick(61), 1);
+});
+
+test("Manager and its newborn drone are translucent to the owner and hidden from opponents", () => {
+    const { game, body, player, frame, state } = fixture(getTankByName("Manager")!.id);
+    const enemy = player(250);
+    frame(1, SPECIAL_ACTION);
+    const drone = game.entities.inner.find((e): e is Bullet =>
+        e instanceof Bullet && e.relationsData.values.owner === body)!;
+    const droneKey = drone.hash * 0x10000 + drone.id;
+    const bodyKey = body.hash * 0x10000 + body.id;
+    frame(2, right);
+    for (const key of [bodyKey, droneKey]) {
+        assert.equal(state.entities.get(key)?.opacity, 0.25);
+        assert.equal(enemy.state.entities.has(key), false);
+    }
+    drone.tick(1 + tps);
+    frame(1 + tps, 0);
+    assert.equal(state.entities.get(droneKey)?.opacity, 1);
+    assert.equal(enemy.state.entities.get(droneKey)?.opacity, 1);
+    assert.equal(enemy.state.entities.has(bodyKey), false);
 });
 
 test("real camera packets disclose the outline per enemy and update when only the viewer moves", () => {

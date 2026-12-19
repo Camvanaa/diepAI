@@ -41,7 +41,65 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             }
         }
     }
-    Object.assign(AddonById, { star: StarBase, megasmasher: MegaSmasherArmor, cell: CellArmor, autotwinsmasher: TwinSmasherTurrets });
+    // The leading barrel's reload progress is rescaled by the engine on every stat change.
+    // Keep the selected mode separate from the volley already in flight.
+    const SPECIAL = 1 << 12, RIGHT = 1 << 7;
+    class PredatorControls extends Addon {
+        constructor(owner) {
+            super(owner);
+            const [lead, ...followers] = owner.barrels;
+            this.burst = owner.barrels.map(b => b.definition);
+            this.stack = this.burst.map((b, i) => ({
+                ...b, delay: 0,
+                // Bullet adds distance in world units, after scaling the barrel length.
+                get distance() { return lead.physicsData.values.size - owner.barrels[i].physicsData.values.size; },
+                bullet: { ...b.bullet, speed: 1.4, scatterRate: 0 },
+            }));
+            this.selected = this.burst;
+            this.next = owner.barrels.length;
+            this.previous = 0;
+            this.scoped = false;
+            lead.predator = this;
+            lead.shootCycle.tick = () => this.tick();
+            // One trigger schedules all three barrels, including the two delayed shots.
+            for (const b of followers) b.shootCycle.tick = () => {};
+        }
+        tick() {
+            const { inputs, barrels, cameraEntity } = this.owner;
+            if (inputs.deleted) return;
+            const pressed = inputs.flags & ~this.previous;
+            this.previous = inputs.flags;
+            if (pressed & RIGHT) this.scoped = !this.scoped;
+            if (pressed & SPECIAL) {
+                this.selected = this.selected === this.burst ? this.stack : this.burst;
+                const mode = this.selected === this.stack ? "Stacked shot (1.4x)" : "Three-shot burst (1.65x)";
+                cameraEntity.getClient()?.notify(mode, 0x000000, 1800, "predator-mode");
+            }
+            const lead = barrels[0], cycle = lead.shootCycle;
+            // Rescaling a full cycle on a Reload upgrade can round just below 100%.
+            if (cycle.pos + 1e-9 >= cycle.reloadTime) {
+                cycle.pos = cycle.reloadTime;
+                if (!lead.attemptingShot) return;
+                cycle.pos = this.next = 0;
+                for (let i = 0; i < barrels.length; i++) {
+                    const b = barrels[i];
+                    if (b.definition === this.selected[i]) continue;
+                    b.definition = this.selected[i];
+                    b.calculateStatData();
+                }
+            }
+            while (this.next < barrels.length && cycle.pos >= barrels[this.next].definition.delay * cycle.reloadTime) {
+                barrels[this.next++].shoot();
+            }
+            cycle.pos++;
+        }
+    }
+    // Scripted players still supply continuous zoom commands.
+    function zoomActive(tank) {
+        const controls = tank.barrels[0]?.predator;
+        return controls && tank.cameraEntity.getClient() ? controls.scoped : !!(tank.inputs.flags & RIGHT);
+    }
+    Object.assign(AddonById, { predator: PredatorControls, star: StarBase, megasmasher: MegaSmasherArmor, cell: CellArmor, autotwinsmasher: TwinSmasherTurrets });
 
     // Install effects on the hit entity only. Use simulation ticks rather than a
     // timer per projectile; invisible spectators and spawn protection are respected.
@@ -441,5 +499,5 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         return ENEMY;
     }
 
-    return { ArmedDrone, SplittingCell, StatusRound, TrapRocket, statusCollision, packetColor };
+    return { ArmedDrone, SplittingCell, StatusRound, TrapRocket, statusCollision, packetColor, zoomActive };
 };

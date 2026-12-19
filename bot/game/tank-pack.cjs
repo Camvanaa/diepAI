@@ -124,8 +124,15 @@ module.exports = function makeLiveTankTable(base) {
     link(31, [62]);
     link(36, [56, 64, 74]);
 
+    for (const id of [21, 22, 28]) {
+        const speed = id === 28 ? 1.65 : 1.6;
+        live[id] = { ...base[id], barrels: base[id].barrels.map(b => ({ ...b, bullet: { ...b.bullet, speed } })) };
+    }
+    live[28].postAddon = "predator";
+    live[28].upgradeMessage = "Right click toggles the scope. Press F to switch between burst and stacked fire.";
+    live[26] = { ...base[26], barrels: base[26].barrels.map(b => ({ ...b, droneCount: 6 })) };
     live[33] = { ...base[33], maxHealth: 72, barrels: base[33].barrels.map(b => b.bullet.type === "drone"
-        ? { ...b, droneCount: 2, canControlDrones: true, bullet: { ...b.bullet, damage: 0.72, health: 2 } } : b) };
+        ? { ...b, droneCount: 4, canControlDrones: b.angle < PI, bullet: { ...b.bullet, damage: 0.72, health: 2 } } : b) };
     live[50] = { ...base[50], maxHealth: 120, speed: 1.325, postAddon: "autotwinsmasher",
         stats: base[50].stats.map((s, i) => i === 1 || i === 4 ? { ...s, max: 0 } : s) };
     return {

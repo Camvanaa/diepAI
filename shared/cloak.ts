@@ -13,11 +13,15 @@ const STALKER_SHOTS = 3;
 const STALKER_DAMAGE = 1.5;
 const STALKER_SLOW_PERCENT = 25;
 const STALKER_SLOW_SECONDS = 8;
+const MANAGER_DRONES = 4;
+export const SPECIAL_ACTION = 1 << 12;
 
 /** The same visibility test for a camera, a bot observation and automatic targeting. */
 export function opacityFor(target: ObjectEntity, viewer: Entity | null): number {
     const style = target.styleData.values;
     if (target === viewer && style.opacity === 0 && (target as TankBody).cloak?.active) return 0.25;
+    if (style.opacity === 0 && viewer && target.relationsData.values.owner === viewer &&
+        (viewer as TankBody).definition?.name === "Manager") return 0.25;
     if (!(style.flags & LANDMINE_OUTLINE)) return style.opacity;
     if (!viewer?.positionData || !viewer.hash || !("isPhysical" in viewer && viewer.isPhysical) ||
         (viewer.healthData && viewer.healthData.values.health <= 0) ||
@@ -45,7 +49,7 @@ export class ActiveCloak {
 
     get enabled(): boolean {
         const name = this.tank.definition.name;
-        return name === "Landmine" || name === "Stalker";
+        return name === "Landmine" || name === "Stalker" || name === "Manager";
     }
     get active(): boolean { return this.started >= 0; }
     get slowed(): boolean {
@@ -70,6 +74,12 @@ export class ActiveCloak {
         return STALKER_DAMAGE;
     }
 
+    /** Count successful launches only, including replacements after reaching the cap. */
+    spawnDrone(): void {
+        if (!this.active || this.tank.definition.name !== "Manager") return;
+        if (++this.shots === MANAGER_DRONES) this.end();
+    }
+
     /** Class changes, destruction and disconnects cancel the cloak without a gameplay reveal. */
     end(revealed = true): void {
         if (!this.active) return;
@@ -91,6 +101,7 @@ export class ActiveCloak {
         const tank = this.tank;
         const tick = tank.game.tick;
         const landmine = tank.definition.name === "Landmine";
+        const manager = tank.definition.name === "Manager";
         if (this.slowedUntil && tick >= this.slowedUntil) {
             this.slowedUntil = 0;
             if (!landmine) tank.calculateStatData();
@@ -98,7 +109,7 @@ export class ActiveCloak {
         const duration = (landmine ? 20 : 30) * this.tps;
         const pressed = held && !this.held;
         this.held = held;
-        if (this.active && (pressed || tick - this.started >= duration)) {
+        if (this.active && !manager && (pressed || tick - this.started >= duration)) {
             this.end();
             return;
         }
@@ -122,7 +133,7 @@ export class ActiveCloak {
             if (landmine) tank.calculateStatData();
         }
         const elapsed = tick - this.started;
-        tank.styleData.opacity = Math.max(0, 1 - elapsed / (FADE_SECONDS * this.tps));
+        tank.styleData.opacity = manager ? 0 : Math.max(0, 1 - elapsed / (FADE_SECONDS * this.tps));
         if (landmine && tank.styleData.values.opacity === 0) tank.styleData.flags |= LANDMINE_OUTLINE;
     }
 }

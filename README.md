@@ -37,6 +37,10 @@ The local server above includes the extended Sandbox tree. Spawn in Sandbox, ope
 
 | Tank | Controls and changes |
 | --- | --- |
+| Predator | Right click once to lock the scope at a point in the world. Click again to follow the tank. **F** switches between a three-shot burst (default, 1.65× bullet speed) and three simultaneous shots from the same muzzle (1.4×). A burst always finishes. Both modes share the same Reload progress. |
+| Ranger and Stalker | Bullet speed is 1.6×. |
+| Manager | **F** cloaks the tank immediately. Launching the fourth new drone reveals it and starts a 30-second cooldown. With six drones in play, the count pauses until replacements launch. Each new drone starts cloaked with 1.2× speed for one second, even while its owner is visible. |
+| Overtrapper | One launcher supplies four player-controlled drones. The other supplies four autonomous drones. |
 | Falcon | Right click fires the sniper. Left click or **E** fires only the three rear guns. |
 | Tyrant | **F** launches rocket drones in Native. Regular drones replenish automatically. Left click and **E** cannot launch rockets. |
 | Star (formerly Triassassin) | Three black pentagons spin at 1×, 3× and 9× from outside in. Captured triangles have half their previous radius and a push factor of 0.5. Left and right click still widen and tighten their orbit. |
