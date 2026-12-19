@@ -35,6 +35,8 @@ When the Stalker cancels its cloak, fires its third shot or reaches the time lim
 
 The local server above includes the extended Sandbox tree. Spawn in Sandbox, open the console with **Home**, then use `game_set_level 45` and `game_set_tank Star` to try a tank by name.
 
+To edit a Sandbox tank, search for its name in [SandboxTankDefinitions.json](bot/game/SandboxTankDefinitions.json). Each entry lists the hull, individual barrels, projectiles and stat limits in the engine's format. [tank-pack.cjs](bot/game/tank-pack.cjs) holds the changes to existing tanks and the Sandbox upgrade paths.
+
 | Tank | Controls and changes |
 | --- | --- |
 | Predator | Right click once to lock the scope at a point in the world. Click again for a smooth return to the tank in Native. **F** switches between a three-shot burst (default, 1.65× bullet speed) and three simultaneous shots from the same muzzle (1.4×). A burst always finishes. Both modes share the same Reload progress. |

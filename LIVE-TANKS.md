@@ -20,6 +20,20 @@
 - 发布：北京时间 15:53:48 欧服（`sandbox-tanks-00d0317995b4`）、15:56:54 上海服（`sandbox-tanks-f81df591ea5b`）。两服均在空服时只替换 `app/server.js` 和 `app/client/loader.js`。上海把沙盒限定叠加到毒伤反馈包 `75afa50b1e50`，现有 Native 和 `/mix` 已包含沙盒选车逻辑，未覆盖触屏前端。两服公网房间列表、车型数据及加载器校验通过，默认模型与信念权重不变。
 - 回滚：在对应主机的 `/opt/diep-game/releases/<发布名>/previous/` 备份中核对哈希，空服时成对原子换回 `app/server.js` 和 `app/client/loader.js`，再重启 `diep-game`。上海回滚到 `75afa50b1e50`，保留此前的毒伤反馈与触屏更新。
 
+## 怎样修改坦克数值
+
+在 [SandboxTankDefinitions.json](bot/game/SandboxTankDefinitions.json) 里搜索车名，例如 `"name": "Flame Thrower"`。这里按 ID 排列了 56–74 共 19 辆沙盒车，字段顺序与原版坦克表一致。
+
+| 想修改的内容 | 对应字段或文件 |
+| --- | --- |
+| 车体 | `speed` 是移速，`maxHealth` 是基础血量，`absorbtionFactor` 是受到的击退系数。 |
+| 每根炮管 | `barrels` 按炮管逐根列出。`angle` 用弧度表示，`reload` 控制装填间隔，`fireInput` 的 128 对应右键，4096 对应 F 键。 |
+| 弹药 | 每根炮管的 `bullet` 单独配置。`health` 是基础穿透系数，`damage` 是伤害系数，`speed` 是弹速系数。要同时调整喷火器的两个炮口，需修改两处 `bullet`。 |
+| 灼烧 | `burnInterval`、`burnDuration`、`burnPerPoint` 分别控制结算间隔、初始时长、每点增加的时长。每秒 25 个游戏刻，12.5 刻是 0.5 秒，18.75 刻是 0.75 秒。 |
+| 配点面板 | `stats` 中的 `name` 是显示名，`max` 是加点上限。引擎按位置读取属性，修改名称时保留原顺序。 |
+| 原版车调整和沙盒升级路线 | 在 [tank-pack.cjs](bot/game/tank-pack.cjs) 里搜索车名。 |
+| 特殊技能 | [tank-mechanics.cjs](bot/game/tank-mechanics.cjs) 定义叠弹、自动炮、灼烧和三角弹药等机制。[cloak.ts](shared/cloak.ts) 定义主动隐身。 |
+
 ## 当前沙盒平衡改动
 
 - Predator 单击右键固定视野，再次单击后 Native 客户端平滑回到坦克视角。F 切换三连发（默认，弹速 1.65 倍）和重击（三发同时从同一炮口射出，弹速 1.4 倍）。切换保留装填进度，本轮三连发打完后再切换。Ranger 和 Stalker 弹速均为 1.6 倍。
@@ -40,7 +54,7 @@
 
 ## Triassassin（2026-12-13 上海历史版本）
 
-- 本地设计的沙盒车型，ID 74，排在 Smasher 的沙盒升级列表最后（`[38, 50, 51, 56, 64, 74]`）；普通树、1v1、Spec 和 FFA 都不能选。本体是没有炮管和附件的圆，血量 72，移速系数 1，视野 0.9。加点上限：移速、体伤、血量、回血 10，装填 7，子弹三项 0。定义在 [`bot/game/tank-pack.cjs`](bot/game/tank-pack.cjs)，机制在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。
+- 本地设计的沙盒车型，ID 74，排在 Smasher 的沙盒升级列表最后（`[38, 50, 51, 56, 64, 74]`）；普通树、1v1、Spec 和 FFA 都不能选。本体是没有炮管和附件的圆，血量 72，移速系数 1，视野 0.9。加点上限：移速、体伤、血量、回血 10，装填 7，子弹三项 0。定义在 [`bot/game/SandboxTankDefinitions.json`](bot/game/SandboxTankDefinitions.json)，机制在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。
 - 本体或它的三角撞死三角形时，若已有三角少于 1 + 装填点数，就像 Necromancer 收方块那样把它收为己方三角；满了则正常击杀。三角在圆周上等距排开并旋转，数量变化时按当前角度重新排位，转动相位连续。
 - 半径：默认 2.2 × 本体尺寸 + 38.9（45 级约 209），按住左键 4.8 × 尺寸 + 38.9（约 411），按住右键 尺寸 + 48.9（约 126）；两键同按以右键为准。半径每 tick 向目标靠近 30%。转速 0.06 × 当前移速 rad/tick：45 级 0 点约 0.079，10 点约 0.155。
 - 三角属性取体伤、血量每点对本体效果的一半：血量 30 + 10 × 血量点，接触伤害 5 + 0.5 × 体伤点，伤害倍率与坦克本体相同（对坦克 ×6）。三角不和自己的实体碰撞，击杀归本体所有者；所有者死亡或换车时三角消失。
@@ -56,7 +70,7 @@
 
 ## 构建与回滚
 
-- 配置在 [`bot/game/tank-pack.cjs`](bot/game/tank-pack.cjs)，新弹种、炮塔和观战颜色在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。[`tools/build-live-tanks.mjs`](tools/build-live-tanks.mjs) 默认从原生产包 `07c294441e1815d6b9cfbe39b9c63d1f2af35e125bc98e896588e1af63277381` 重建上海合并包；工作区的普通构建缺线上 v5 接线，不能覆盖生产。更新毒伤预测时用 `node tools/build-live-tanks.mjs CURRENT_SHANGHAI_SERVER OUTPUT_SERVER --poison-only`，该模式核对已发布基线并保留当前车型规则。如需重装欧服同版，请用该服发布目录存档，不要误装上海合并包。
+- 新车型配置在 [`bot/game/SandboxTankDefinitions.json`](bot/game/SandboxTankDefinitions.json)，新弹种、炮塔和观战颜色在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。[`tools/build-live-tanks.mjs`](tools/build-live-tanks.mjs) 默认从原生产包 `07c294441e1815d6b9cfbe39b9c63d1f2af35e125bc98e896588e1af63277381` 重建上海合并包；工作区的普通构建缺线上 v5 接线，不能覆盖生产。更新毒伤预测时用 `node tools/build-live-tanks.mjs CURRENT_SHANGHAI_SERVER OUTPUT_SERVER --poison-only`，该模式核对已发布基线并保留当前车型规则。如需重装欧服同版，请用该服发布目录存档，不要误装上海合并包。
 - 服务端重建：`node tools/build-live-tanks.mjs BASE_SERVER_JS OUTPUT_SERVER_JS`。首发只替换 `app/server.js`，两服空闲后使用同一产物。不更改 systemd、代理、模型文件或既有录像。
 - 发布目录 `/opt/diep-game/releases/live-tanks-5a86713aab41/` 内保留新包 `server.js` 和原包 `previous.js`。回滚只需在空服窗口核对哈希，将 `previous.js` 原子换回 `app/server.js` 并重启 `diep-game`，无需回滚模型。
 - 2026-12-06 北京时间 13:39:06（EU）/ 13:39:08（上海）上线。同一 SHA-256 `5a86713aab4175a5817c987408f0ce8b6a8fbfaa9ccb3edcf601291d3f45fcf8`，两服健康检查和 `/api/tanks`（72 项，含 18 辆新车）确认通过；默认模型哈希没变。以后若复用锁定旧 `server.js` 哈希的模型发布脚本，应核对并更新它的基线哈希，不要为了通过校验回退服务端。

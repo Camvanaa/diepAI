@@ -27,13 +27,23 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     }
     class TwinAutoTurret extends AutoTurret {
         constructor(owner) {
-            const barrel = (offset, delay, damage) => ({
-                ...AutoTurretMiniDefinition, size: 45, width: 21, offset, delay, reload: 0.5,
-                bullet: { ...AutoTurretMiniDefinition.bullet, health: 0.65, damage, speed: 2.5 },
+            const barrel = ({ offset, delay, damage }) => ({
+                ...AutoTurretMiniDefinition,
+                size: 45,
+                width: 21,
+                offset,
+                delay,
+                reload: 0.5,
+                bullet: {
+                    ...AutoTurretMiniDefinition.bullet,
+                    health: 0.65,
+                    damage,
+                    speed: 2.5,
+                },
             });
-            super(owner, barrel(-12, 0, 0.5));
+            super(owner, barrel({ offset: -12, delay: 0, damage: 0.5 }));
             // Both barrels inherit the same mount angle, target and trigger.
-            this.second = new Barrel(this, barrel(12, 0.25, 0.4));
+            this.second = new Barrel(this, barrel({ offset: 12, delay: 0.25, damage: 0.4 }));
             this.second.physicsData.values.flags = this.turret.physicsData.values.flags;
         }
         tick(now) {
@@ -65,11 +75,18 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             super(owner);
             const [lead, ...followers] = owner.barrels;
             this.burst = owner.barrels.map(b => b.definition);
-            this.stack = this.burst.map((b, i) => ({
-                ...b, delay: 0,
+            this.stack = this.burst.map((barrel, i) => ({
+                ...barrel,
+                delay: 0,
                 // Bullet adds distance in world units, after scaling the barrel length.
-                get distance() { return lead.physicsData.values.size - owner.barrels[i].physicsData.values.size; },
-                bullet: { ...b.bullet, speed: 1.4, scatterRate: 0 },
+                get distance() {
+                    return lead.physicsData.values.size - owner.barrels[i].physicsData.values.size;
+                },
+                bullet: {
+                    ...barrel.bullet,
+                    speed: 1.4,
+                    scatterRate: 0,
+                },
             }));
             this.selected = this.burst;
             this.next = owner.barrels.length;
@@ -328,14 +345,56 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         if (a.healthData.values.health < hpA) b.tankPackHit?.(a);
     }
 
-    const dart = { angle: 0, offset: 0, size: 85, width: 50.4, delay: 0, reload: 0.25,
-        recoil: 0.5, isTrapezoid: true, trapezoidDirection: 0, addon: null,
-        bullet: { type: "poison", health: 2, damage: 0.01, speed: 1, scatterRate: 1,
-            lifeLength: 0.3, sizeRatio: 1, absorbtionFactor: 1, poisonDamage: 0.00075, poisonDuration: 30 } };
-    const thruster = { angle: Math.PI, offset: 0, size: 70, width: 50, delay: 0, reload: 0.15,
-        recoil: 3.5, isTrapezoid: true, trapezoidDirection: 0, addon: null,
-        bullet: { type: "drone", health: 0.3, damage: 0.6, speed: 1, scatterRate: 5,
-            lifeLength: 0.2, sizeRatio: 0.6, absorbtionFactor: 0.1 } };
+    // Plaguebringer drone's poison dart launcher
+    const dart = {
+        angle: 0,
+        offset: 0,
+        size: 85,
+        width: 50.4,
+        delay: 0,
+        reload: 0.25,
+        recoil: 0.5,
+        isTrapezoid: true,
+        trapezoidDirection: 0,
+        addon: null,
+        bullet: {
+            type: "poison",
+            health: 2,
+            damage: 0.01,
+            speed: 1,
+            scatterRate: 1,
+            lifeLength: 0.3,
+            sizeRatio: 1,
+            absorbtionFactor: 1,
+            poisonDamage: 0.00075,
+            poisonDuration: 30,
+        },
+    };
+
+    // Tyrant rocket drone's rear thruster
+    const thruster = {
+        angle: Math.PI,
+        offset: 0,
+        size: 70,
+        width: 50,
+        delay: 0,
+        reload: 0.15,
+        recoil: 3.5,
+        isTrapezoid: true,
+        trapezoidDirection: 0,
+        addon: null,
+        bullet: {
+            type: "drone",
+            health: 0.3,
+            damage: 0.6,
+            speed: 1,
+            scatterRate: 5,
+            lifeLength: 0.2,
+            sizeRatio: 0.6,
+            absorbtionFactor: 0.1,
+        },
+    };
+
     const alive = (tank) => Entity.exists(tank) && !tank.deletionAnimation && tank.healthData.values.health > 0;
     // A player can be human or bot controlled. Arena tanks such as Dominators
     // have their own AI and stay in the ordinary target pool.
@@ -466,13 +525,22 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             const barrel = this.barrelEntity;
             if (animate && this.hash && !this.deletionAnimation && Entity.exists(barrel) && alive(this.tank)) {
                 const original = barrel.definition;
-                const b = original.bullet, p = b.splitParams;
+                const bullet = original.bullet;
+                const { sizeRatio, splitBulletCount, splitAngle } = bullet.splitParams;
                 const { x, y, angle } = this.positionData.values;
-                barrel.definition = { ...original, bullet: { ...b, type: "trap", damage: b.damage * p.sizeRatio,
-                    health: b.health * p.sizeRatio, lifeLength: b.lifeLength * 0.5 } };
+                barrel.definition = {
+                    ...original,
+                    bullet: {
+                        ...bullet,
+                        type: "trap",
+                        damage: bullet.damage * sizeRatio,
+                        health: bullet.health * sizeRatio,
+                        lifeLength: bullet.lifeLength * 0.5,
+                    },
+                };
                 try {
-                    for (let i = 0; i < p.splitBulletCount; ++i) {
-                        const aim = angle + i * p.splitAngle;
+                    for (let i = 0; i < splitBulletCount; ++i) {
+                        const aim = angle + i * splitAngle;
                         const trap = new Trap(barrel, this.tank, this.tankDefinition, aim);
                         trap.positionData.values.x = x;
                         trap.positionData.values.y = y;

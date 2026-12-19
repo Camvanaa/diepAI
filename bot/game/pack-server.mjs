@@ -1,4 +1,5 @@
 import makeLiveTankTable from "./tank-pack.cjs";
+import sandboxTanks from "./SandboxTankDefinitions.json" with { type: "json" };
 import installTankMechanics from "./tank-mechanics.cjs";
 
 export const mechanics = `var liveTankMechanics = (${installTankMechanics.toString()})({
@@ -44,8 +45,11 @@ export function packServer(source, { bots = true, legacy = false } = {}) {
     }
     // Keep one catalog for /api/tanks and the wire tank count, but assign tanks
     // from the room-specific tables. In particular, DuelArena inherits SandboxArena.
+    // Embed the definitions so the standalone server needs no external JSON files.
+    const definitions = JSON.stringify(sandboxTanks, null, 4);
+    const tables = `(${makeLiveTankTable.toString()})(TankDefinitions_default, ${definitions})`;
     replace("var TankDefinitions = TankDefinitions_default;",
-        `var { catalog: TankDefinitions, standard: StandardTankDefinitions, sandbox: SandboxTankDefinitions } = (${makeLiveTankTable.toString()})(TankDefinitions_default);
+        `var { catalog: TankDefinitions, standard: StandardTankDefinitions, sandbox: SandboxTankDefinitions } = ${tables};
 function tankDefinitionsForMode(gamemode) {
   return gamemode === "sandbox" ? SandboxTankDefinitions : StandardTankDefinitions;
 }`);

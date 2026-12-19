@@ -5,6 +5,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { packServer } from "../../bot/game/pack-server.mjs";
+import makeLiveTankTable from "../../bot/game/tank-pack.cjs";
+import sandboxTanks from "../../bot/game/SandboxTankDefinitions.json" with { type: "json" };
+import baseTanks from "../../diepcustom/src/Const/TankDefinitions.json" with { type: "json" };
 
 const { outputFiles: [bundle] } = await build({
     stdin: { resolveDir: fileURLToPath(new URL("../../diepcustom/src/", import.meta.url)), contents: `
@@ -32,6 +35,23 @@ new Function("module", "require", "__dirname", packServer(bundle.text, { bots: f
     mod, createRequire(import.meta.url), fileURLToPath(new URL("../../diepcustom/", import.meta.url)));
 const { Game, Sandbox, Camera, Tank, Bullet, Trap, Triangle, TeamEntity, Inputs, tanks } = mod.exports;
 const PRIMARY = 1, RIGHT = 1 << 7, F = 1 << 12;
+
+test("the packed catalog matches the definitions and keeps Sandbox upgrades out of the base tree", () => {
+    const base = structuredClone(baseTanks);
+    const { catalog, standard, sandbox } = makeLiveTankTable(base);
+    assert.deepEqual(base, baseTanks);
+    assert.deepEqual(tanks, catalog);
+    assert.equal(standard.length, baseTanks.length);
+    for (const tank of baseTanks.filter(Boolean)) {
+        assert.deepEqual(standard[tank.id].upgrades, tank.upgrades, tank.name);
+        assert.deepEqual(sandbox[tank.id].upgrades, catalog[tank.id].sandboxUpgrades ?? tank.upgrades, tank.name);
+    }
+    for (const tank of sandboxTanks) {
+        assert.equal(standard[tank.id], undefined);
+        assert.deepEqual(sandbox[tank.id], { ...tank, sandboxOnly: true }, tank.name);
+        assert.equal(tank.stats.length, baseTanks[0].stats.length, tank.name);
+    }
+});
 
 function spawn(id, game = new Game(Sandbox, "Sandbox")) {
     clearInterval(game._tickInterval);
