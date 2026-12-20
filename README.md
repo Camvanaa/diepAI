@@ -39,7 +39,7 @@ To edit a Sandbox tank, search for its name in [SandboxTankDefinitions.json](bot
 
 | Tank | Controls and changes |
 | --- | --- |
-| Predator | Right click once to lock the scope at a point in the world. Click again for a smooth return to the tank in Native. **F** switches between a three-shot burst (default, 1.65× bullet speed) and three simultaneous shots from the same muzzle (1.4×). A burst always finishes. Both modes share the same Reload progress. |
+| Predator | Right click once to lock the scope at a point in the world. Click again for a smooth return to the tank in Native. **F** switches between a three-shot burst (default, 1.65× bullet speed, 15% faster reload) and three simultaneous shots from the same muzzle (1.4× bullet speed, normal reload). Switching applies to the next volley and preserves the current volley’s timing and reload progress. |
 | Ranger and Stalker | Bullet speed is 1.6×. |
 | Viper and Glacier | Upgrade from Sniper to Assassin, then choose Viper or Glacier at level 45. Viper's damage stat is named **Poison Concentration**. |
 | Manager | Press **F** to fade out within 1.5 seconds. The tank moves at **70% of normal speed** from activation until 20 seconds elapse or it launches its sixth new drone, whichever comes first. The timer keeps running at the six-drone cap. Revealing starts a 30-second cooldown. Drones start invisible and fade in over 2 seconds. They move at 1.2× speed during their first second and throughout the owner's cloak, including the fade. The bonuses do not stack. |

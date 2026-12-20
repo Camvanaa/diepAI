@@ -372,7 +372,7 @@ test("Predator finishes a tapped burst before switching to a synchronized stack"
     run(PRIMARY);
     run(F, 10);
     run(PRIMARY, 35);
-    assert.deepEqual(fired().map(b => b.spawnTick), [1, 10, 19, 46, 46, 46]);
+    assert.deepEqual(fired().map(b => b.spawnTick), [1, 9, 17, 41, 41, 41]);
     assert.deepEqual(fired().map(b => b.baseAccel), [33, 33, 33, 28, 28, 28]);
     const stack = fired().slice(3);
     for (const b of stack) {
@@ -383,7 +383,22 @@ test("Predator finishes a tapped burst before switching to a synchronized stack"
     }
     run(PRIMARY | F, 45);
     assert.equal(fired().length, 7);
+    assert.equal(fired()[6].spawnTick, 86, "switching back cannot shorten the stack's reload");
     assert.equal(fired()[6].baseAccel, 33);
+});
+
+test("Predator bursts reload 15% faster at every Reload level and retain staggered shots", () => {
+    for (let level = 0; level <= 7; level++) {
+        const { tank, run, fired } = spawn(28);
+        tank.cameraEntity.setStat(1, level);
+        const interval = 45 * 0.914 ** level / 1.15;
+        run(PRIMARY, Math.ceil(interval) + 1);
+        for (const barrel of tank.barrels) {
+            assert.ok(Math.abs(barrel.shootCycle.reloadTime - interval) < 1e-9);
+        }
+        assert.deepEqual(fired().map(b => b.spawnTick),
+            [1, 1 + Math.ceil(interval * 0.2), 1 + Math.ceil(interval * 0.4), 1 + Math.ceil(interval)]);
+    }
 });
 
 test("Predator stacked shots share one reload cycle at every Reload level", () => {
@@ -402,7 +417,7 @@ test("Predator preserves partial reload progress through an upgrade and a mode c
     const { tank, run, fired } = spawn(28);
     run(PRIMARY, 20);
     tank.cameraEntity.setStat(1, 7);
-    const remaining = Math.ceil((45 - 20) * 0.914 ** 7);
+    const remaining = Math.ceil((45 / 1.15 - 20) * 0.914 ** 7);
     run(PRIMARY | F, remaining);
     assert.equal(fired().length, 3);
     run(PRIMARY);

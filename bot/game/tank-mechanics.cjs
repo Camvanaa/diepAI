@@ -79,6 +79,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             this.stack = this.burst.map((barrel, i) => ({
                 ...barrel,
                 delay: 0,
+                reload: barrel.stackReload ?? barrel.reload,
                 // Bullet adds distance in world units, after scaling the barrel length.
                 get distance() {
                     return lead.physicsData.values.size - owner.barrels[i].physicsData.values.size;
@@ -106,7 +107,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             if (pressed & RIGHT) this.scoped = !this.scoped;
             if (pressed & SPECIAL) {
                 this.selected = this.selected === this.burst ? this.stack : this.burst;
-                const mode = this.selected === this.stack ? "Stacked shot (1.4x)" : "Three-shot burst (1.65x)";
+                const mode = this.selected === this.stack ? "Stacked shot (1.4x)" : "Three-shot burst (1.65x, +15% reload speed)";
                 cameraEntity.getClient()?.notify(mode, 0x000000, 1800, "predator-mode");
             }
             const lead = barrels[0], cycle = lead.shootCycle;

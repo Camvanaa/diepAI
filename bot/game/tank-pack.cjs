@@ -68,9 +68,13 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
     // Predator uses these barrels in burst mode. PredatorControls builds the stacked shot.
     live[28] = {
         ...base[28],
-        upgradeMessage: "Right click toggles the scope. Press F to switch between burst and stacked fire.",
+        upgradeMessage: "Right click toggles the scope. Press F to switch between burst (+15% reload speed) and stacked fire.",
         postAddon: "predator",
-        barrels: withBulletSpeed(base[28], 1.65),
+        barrels: withBulletSpeed(base[28], 1.65).map(barrel => ({
+            ...barrel,
+            stackReload: barrel.reload,
+            reload: barrel.reload / 1.15,
+        })),
     };
 
     // Overtrapper
