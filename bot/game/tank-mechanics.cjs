@@ -362,7 +362,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         isTrapezoid: true,
         trapezoidDirection: 0,
         addon: null,
-        droneCount: 4,
+        droneCount: 3,
         canControlDrones: true,
         bullet: {
             type: "poisondrone",
@@ -373,7 +373,8 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             lifeLength: -1,
             sizeRatio: 1 / launcherScale, // Keep drone size independent of the narrower muzzle.
             absorbtionFactor: 1,
-            poisonDamage: 0.00075,
+            pushFactor: 0.1,
+            poisonDamage: 0.0015,
             poisonDuration: 30,
         },
     };
@@ -545,6 +546,8 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     class PoisonDrone extends Drone {
         constructor(launcher, carrier, angle) {
             super(launcher, carrier, carrier.tankDefinition, angle);
+            // Drone sets a fixed push of 4 independently of its projectile definition.
+            this.physicsData.values.pushFactor = launcher.definition.bullet.pushFactor;
             this.canRepel = false;
             this.launcher = launcher;
             ++launcher.launched;
