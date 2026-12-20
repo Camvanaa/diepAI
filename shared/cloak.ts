@@ -63,6 +63,9 @@ export class ActiveCloak {
         return name === "Landmine" || name === "Stalker" || name === "Manager";
     }
     get active(): boolean { return this.started >= 0; }
+    get warningRadius(): number {
+        return this.active && this.tank.definition.name === "Landmine" ? DETECTION_RADIUS : 0;
+    }
     get slowed(): boolean {
         return this.tank.definition.name === "Stalker" && this.tank.game.tick < this.slowedUntil;
     }

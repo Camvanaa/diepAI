@@ -1,6 +1,7 @@
 import makeLiveTankTable from "./tank-pack.cjs";
 import sandboxTanks from "./SandboxTankDefinitions.json" with { type: "json" };
 import installTankMechanics from "./tank-mechanics.cjs";
+import installSmasherSkills from "./smasher-skills.cjs";
 
 export const mechanics = `var liveTankMechanics = (${installTankMechanics.toString()})({
   Addon, AddonById, AI, AutoTurret, AutoTurretMiniDefinition, Barrel, Bullet, ClientCamera,
@@ -52,6 +53,25 @@ function patchWeaponTargeting(replace) {
       else this.aimAtTarget();`);
 }
 
+function patchSmasherSkills(replace) {
+    replace("    this.definition = tank;", "    this.definition = tank;\n    smasherSkills.setClass(this);");
+    const stats = "    for (const barrel of this.barrels) barrel.calculateStatData();";
+    replace(stats, `    this.smasherSkill?.stats(this);\n${stats}`);
+    const collisions = "    this.collisionManager.forEachCollisionPair(this.handleCollision);";
+    replace(collisions, `    smasherSkills.beforeCollisions(this, tick);\n${collisions}`);
+    const cameras = "    for (let i = 0; i < this.cameras.length; ++i) {";
+    replace(cameras, `    smasherSkills.warnings(this);\n${cameras}`);
+
+    // The engine caps both sides of an impact at the first lethal hit. Include
+    // shield HP in that cap, then absorb damage once on the common damage path.
+    for (const [entity, damage] of [["entity1", "dF2"], ["entity2", "dF1"]]) {
+        replace(`${entity}.healthData.values.health / ${damage}`,
+            `liveTankMechanics.effectiveHealth(${entity}) / ${damage}`);
+    }
+    replace("    this.healthData.health -= amount;", `    if (amount > 0 && this.smasherSkill?.shield > 0) amount = this.smasherSkill.absorb(this, amount);
+    this.healthData.health -= amount;`);
+}
+
 // Share the release pack with the model-free server. Keep the training table unchanged.
 export function packServer(source, { bots = true, legacy = false } = {}) {
     function replace(needle, replacement, count = 1) {
@@ -100,9 +120,11 @@ function tankDefinitionsForMode(gamemode) {
         "  for (const t of StandardTankDefinitions) if (t) byId2.set(t.id, t.upgrades);");
 
     const encodedTank = "var TANK_XOR = magicNum % TankCount;";
-    replace(encodedTank, `${encodedTank}\n${mechanics}`);
+    const skills = `var smasherSkills = (${installSmasherSkills.toString()})({ Entity, TankBody, tps });`;
+    replace(encodedTank, `${encodedTank}\n${mechanics}\n${skills}`);
     patchDamageIndicator(replace);
     patchWeaponTargeting(replace);
+    patchSmasherSkills(replace);
 
     const shoot = '    switch (this.definition.bullet.type) {\n      case "skimmer":';
     replace(shoot, `    switch (this.definition.bullet.type) {

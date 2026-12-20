@@ -2,7 +2,7 @@
     {
         "id": 56,
         "name": "Mega Smasher",
-        "upgradeMessage": "",
+        "upgradeMessage": "Gain 8% of max HP as shield every 15s, plus 3% per Health Regen point. Stacks up to 100% of max HP.",
         "levelRequirement": 45,
         "upgrades": [],
         "flags": {

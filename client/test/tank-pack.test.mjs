@@ -24,6 +24,8 @@ const { outputFiles: [bundle] } = await build({
         export { Inputs } from "./Entity/AI";
         export { default as tanks } from "./Const/TankDefinitions";
         export { magicNum } from "./config";
+        export { WorldState } from "../../client/src/protocol/state";
+        export { decodePacket } from "../../client/src/protocol/decoder";
     ` },
     bundle: true, write: false, platform: "node", format: "cjs",
     plugins: [{ name: "no-server", setup(builder) {
@@ -1089,6 +1091,229 @@ test("Tyrant only launches rockets with F, even after a full idle or auto-fire r
     assert.equal(manual.tank.styleData.values.flags & 4, 0, "rocket fire ends spawn protection");
 });
 
+// Simulate the full tick order, including collisions and each camera's wire packets.
+function skillPlayer(id, room, x = 0) {
+    const { game, tank } = spawn(id, room);
+    const state = new mod.exports.WorldState();
+    class Capture extends mod.exports.Writer {
+        send() { mod.exports.decodePacket(this.write(true), state, game.tick * 40); }
+    }
+    tank.cameraEntity.client.write = () => new Capture();
+    tank.positionData.x = x;
+    tank.setInvulnerability(true);
+    tank.setInvulnerability(false);
+    function advance(flags = 0, count = 1) {
+        tank.inputs.flags = flags;
+        for (let i = 0; i < count; i++) {
+            game.entities.preTick(++game.tick);
+            game.entities.tick(game.tick);
+            game.entities.postTick(game.tick);
+        }
+    }
+    return { game, tank, state, advance };
+}
+
+test("Spike scales acceleration duration, speed, damage and all four guards without compounding", () => {
+    for (let points = 0; points <= 10; points++) {
+        const { tank, state, advance } = skillPlayer(51);
+        const cam = tank.cameraEntity;
+        assert.equal(cam.cameraData.statNames[1], "Acceleration");
+        assert.equal(cam.cameraData.statLimits[1], 10);
+        cam.setStat(1, points);
+        cam.setStat(5, 6);
+        const speed = cam.cameraData.values.movementSpeed;
+        const damage = tank.damagePerTick;
+        const angles = tank.children.map(g => g.positionData.values.angle);
+        assert.equal(angles.length, 4);
+        advance(RIGHT);
+        assert.ok(tank.children.every((g, i) => Math.abs(g.positionData.values.angle - angles[i] - 0.17 * 1.3) < 1e-6));
+        tank.calculateStatData();
+        assert.equal(tank.damagePerTick, damage * 2);
+        assert.ok(Math.abs(state.camera.movementSpeed - speed * 1.3) < 1e-5);
+        assert.equal(state.camera.statNames[1], "Acceleration");
+        advance(RIGHT, Math.round((1.25 + 0.25 * points) * 25) - 1);
+        assert.equal(tank.damagePerTick, damage * 2);
+        assert.equal(state.getPlayer().healthFlags & 0xffc, 4);
+        advance(RIGHT);
+        assert.equal(tank.damagePerTick, damage);
+        assert.equal(cam.cameraData.values.movementSpeed, speed);
+        assert.ok(tank.children.every(g => g.radiansPerTick === 0.17));
+    }
+});
+
+test("Spike doubles contact damage on the first held tick, releases immediately and can reuse a partial charge", () => {
+    const { game, tank, advance } = skillPlayer(51);
+    const { tank: victim } = skillPlayer(0, game, 125);
+    tank.cameraEntity.setStat(1, 3); // 2s at full charge
+    victim.regenPerTick = 0;
+    const hp = victim.healthData.values.health;
+    const base = tank.damagePerTick;
+    advance(RIGHT);
+    assert.equal(hp - victim.healthData.values.health, base * 2 * 6);
+    victim.positionData.x = 850;
+    advance(RIGHT, 24);
+    assert.ok(Math.abs(tank.smasherSkill.charge - .5) < 1e-6);
+    advance(0, 25);
+    assert.equal(tank.damagePerTick, base);
+    assert.ok(Math.abs(tank.smasherSkill.charge - (.5 + 1 / 3)) < 1e-6);
+    advance(0, 12);
+    assert.ok(tank.smasherSkill.charge < 1);
+    advance();
+    assert.equal(tank.smasherSkill.charge, 1);
+    advance(RIGHT);
+    assert.equal(tank.damagePerTick, base * 2);
+    tank.setTank(0);
+    assert.equal(tank.damagePerTick, 5);
+    assert.equal(tank.healthData.values.flags & 0xffc, 0);
+    assert.equal(tank.cameraEntity.cameraData.statNames[1], "Reload");
+});
+
+test("Spike waits 20s minus 2s per Health Regen after exhaustion, then refills in exactly 3s", () => {
+    for (let regen = 0; regen <= 10; regen++) {
+        const { game, tank, advance, state } = skillPlayer(51);
+        tank.cameraEntity.setStat(7, regen);
+        advance(RIGHT, 31);
+        const empty = game.tick;
+        const delay = (20 - 2 * regen) * 25;
+        assert.equal(tank.smasherSkill.charge, 0);
+        if (delay) {
+            game.tick = empty + delay - 1;
+            advance(RIGHT);
+            assert.equal(tank.smasherSkill.charge, 0);
+        }
+        advance(RIGHT);
+        assert.ok(Math.abs(tank.smasherSkill.charge - 1 / 75) < 1e-6);
+        assert.equal(tank.smasherSkill.active, false);
+        advance(0, 73);
+        assert.ok(tank.smasherSkill.charge < 1);
+        advance();
+        assert.equal(game.tick, empty + delay + 75);
+        assert.equal(state.getPlayer().healthFlags & 0xffc, 4 | (255 << 4));
+        assert.equal(tank.smasherSkill.charge, 1);
+        advance(RIGHT);
+        assert.equal(tank.smasherSkill.active, true);
+    }
+});
+
+test("Mega Smasher stacks 15-second shields at current max HP and regen, absorbs first and caps at 100%", () => {
+    const { game, tank, advance, state } = skillPlayer(56);
+    const shield = () => tank.smasherSkill.shield;
+    const hp = () => tank.healthData.values.health;
+    const full = hp();
+    game.tick = 373;
+    advance();
+    assert.equal(shield(), 0);
+    assert.equal(state.getPlayer().healthFlags & 0xffc, 8);
+    advance();
+    assert.equal(shield(), full * .08);
+    assert.equal(state.getPlayer().healthFlags >>> 4 & 255, 20);
+    const hit = new Triangle(game, false);
+    hit.positionData.x = 800;
+    tank.receiveDamage(hit, 5);
+    assert.equal(hp(), full);
+    assert.equal(shield(), full * .08 - 5);
+    tank.cameraEntity.setStat(7, 1);
+    game.tick = 749;
+    advance();
+    assert.equal(shield(), full * .08 - 5 + full * .11);
+    tank.receiveDamage(hit, shield() + 7, false);
+    assert.equal(hp(), full - 7);
+    assert.equal(shield(), 0);
+    tank.cameraEntity.setStat(6, 10);
+    tank.cameraEntity.setStat(7, 10);
+    const max = tank.healthData.values.maxHealth;
+    for (let i = 1; i <= 4; i++) {
+        game.tick += 374;
+        advance();
+        assert.ok(Math.abs(shield() - Math.min(1, i * .38) * max) < 1e-6);
+    }
+    assert.equal(state.getPlayer().healthFlags >>> 4 & 255, 255);
+    tank.setTank(0);
+    assert.equal(tank.healthData.values.flags & 0xffc, 0);
+    const before = hp();
+    tank.receiveDamage(hit, 10);
+    assert.equal(hp(), before - 10);
+});
+
+test("Mega Smasher shields take both the impact and subsequent burn without losing HP", () => {
+    const { game, tank, advance } = skillPlayer(56);
+    tank.cameraEntity.setStat(7, 10);
+    game.tick = 374;
+    advance();
+    const { run, fired } = spawn(61, game);
+    run(PRIMARY);
+    const shot = fired()[0], max = tank.healthData.values.health;
+    const start = tank.smasherSkill.shield;
+    shot.positionData.x = tank.positionData.values.x + 15;
+    game.entities.handleCollision(shot, tank);
+    const afterHit = tank.smasherSkill.shield;
+    assert.ok(afterHit > 0 && afterHit < start);
+    game.tick += 13;
+    tank.applyPhysics();
+    assert.ok(Math.abs(tank.smasherSkill.shield - afterHit + shot.burnDamage) < 1e-6);
+    assert.equal(tank.healthData.values.health, max);
+});
+
+test("a shield counts toward lethal collision limits and excess damage still grants exactly one kill", () => {
+    for (const reversed of [true, false]) {
+        const { game, tank, advance } = skillPlayer(56);
+        const { tank: attacker } = skillPlayer(0, game, 700);
+        game.tick = 374;
+        advance();
+        tank.healthData.health = 3;
+        attacker.damagePerTick = 2;
+        let kills = 0;
+        attacker.onKill = () => ++kills;
+        attacker.positionData.x = 100;
+        const collide = () => reversed ? game.entities.handleCollision(attacker, tank) : game.entities.handleCollision(tank, attacker);
+        const initial = tank.smasherSkill.shield;
+        collide();
+        assert.equal(tank.healthData.values.health, 3);
+        assert.ok(Math.abs(tank.smasherSkill.shield - initial + 12) < 1e-6);
+        tank.damagedEntities.length = attacker.damagedEntities.length = 0;
+        attacker.damagePerTick = 30;
+        collide();
+        collide();
+        assert.equal(tank.healthData.values.health, 0);
+        assert.equal(kills, 1);
+    }
+});
+
+test("Landmine marks the threatened enemy for nearby cameras, scales with the nearest cloak and clears on reveal", () => {
+    const { game, tank: mine, advance, state: driver } = skillPlayer(38, undefined, 600);
+    const { tank: target, state: own } = skillPlayer(51, game, 0);
+    const { tank: ally, state: observer } = skillPlayer(0, game, 230);
+    ally.positionData.y = 280;
+    ally.relationsData.team = mine.relationsData.values.team;
+    const { tank: other } = skillPlayer(38, game, -450);
+    other.relationsData.team = mine.relationsData.values.team;
+    const warning = e => (e.healthFlags >>> 12) & 255;
+    advance(RIGHT);
+    assert.equal(warning(own.getPlayer()), 0);
+    mine.positionData.x = 450;
+    advance();
+    const key = own.getPlayer().key;
+    assert.equal(warning(own.getPlayer()), 64);
+    assert.equal(warning(observer.getPlayer()), 0);
+    mine.positionData.x = 300;
+    advance(0, 50);
+    for (const view of [own, driver, observer]) {
+        const visible = view.entities.get(key);
+        assert.equal(warning(visible), 128);
+        assert.equal(visible.healthFlags & 0xffc, 4 | (255 << 4));
+    }
+    assert.equal(warning(driver.getPlayer()), 0);
+    other.inputs.flags = RIGHT;
+    advance();
+    assert.equal(warning(own.getPlayer()), 128);
+    advance(RIGHT);
+    assert.equal(warning(own.getPlayer()), 64);
+    other.setTank(0);
+    advance();
+    assert.equal(warning(own.getPlayer()), 0);
+    assert.equal(target.healthData.values.flags, 4 | (255 << 4));
+});
+
 test("Smasher upgrades change movement and incoming knockback independently of outgoing push", () => {
     const { game, tank, run } = spawn(0);
     const camera = tank.cameraEntity.cameraData.values;
@@ -1096,7 +1321,7 @@ test("Smasher upgrades change movement and incoming knockback independently of o
     const collider = new Triangle(game, false);
     collider.positionData.x = tank.positionData.values.x - 10;
     for (const [id, speed, absorption] of [
-        [38, 1.15, 0.8], [50, 1.15, 0.8], [51, 1.2, 0.8], [56, 1.1, 0.1], [64, 1.15, 0.8],
+        [38, 1.15, 0.8], [50, 1.15, 0.8], [51, 1.1, 0.8], [56, 1.1, 0.1], [64, 1.15, 0.8],
         [36, 1, 1], [74, 1, 0.8], [0, 1, 1],
     ]) {
         tank.setTank(id);

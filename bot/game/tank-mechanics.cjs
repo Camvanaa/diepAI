@@ -175,7 +175,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
         // Reserved negative value on this non-physical child only. Old rings have a
         // non-negative push factor and the pinned renderer ignores this field for drawing.
-        glow.physicsData.pushFactor = -remaining * target.damageReduction;
+        glow.physicsData.pushFactor = -Math.max(0, remaining * target.damageReduction - (target.smasherSkill?.shield ?? 0));
     }
 
     class BurningFlame extends Flame {
@@ -341,12 +341,13 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
     }
 
-    // Only these new rounds enter this path, and only on real opposing collisions.
+    // A hit absorbed by a shield still applies its on-hit effects.
+    const effectiveHealth = entity => entity.healthData.values.health + (entity.smasherSkill?.shield ?? 0);
     function statusCollision(a, b) {
-        const hpA = a.healthData.values.health, hpB = b.healthData.values.health;
+        const hpA = effectiveHealth(a), hpB = effectiveHealth(b);
         LivingEntity.handleCollision(a, b);
-        if (b.healthData.values.health < hpB) a.tankPackHit?.(b);
-        if (a.healthData.values.health < hpA) b.tankPackHit?.(a);
+        if (effectiveHealth(b) < hpB) a.tankPackHit?.(b);
+        if (effectiveHealth(a) < hpA) b.tankPackHit?.(a);
     }
 
     // Each side of a Plaguebringer carrier has its own non-refilling magazine.
@@ -829,5 +830,5 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     }
 
     return { ArmedDrone, PlagueCarrier, PoisonDrone, SplittingCell, StatusRound, TrapRocket, BurningFlame, statusCollision, packetColor, zoomActive,
-        isPlayer, isLiveTarget, canTrack, aimDrone, DISABLE_AUTO_TARGET, suspendTargeting };
+        isPlayer, isLiveTarget, canTrack, aimDrone, DISABLE_AUTO_TARGET, suspendTargeting, effectiveHealth };
 };
