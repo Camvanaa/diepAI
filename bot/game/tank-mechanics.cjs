@@ -108,7 +108,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             if (pressed & RIGHT) this.scoped = !this.scoped;
             if (pressed & SPECIAL) {
                 this.selected = this.selected === this.burst ? this.stack : this.burst;
-                const mode = this.selected === this.stack ? "Stacked shot (1.4x)" : "Three-shot burst (1.65x, +15% reload speed)";
+                const mode = this.selected === this.stack ? "Stacked shot (1.4x)" : "Three-shot burst (1.6x, +15% reload speed)";
                 cameraEntity.getClient()?.notify(mode, 0x000000, 1800, "predator-mode");
             }
             const lead = barrels[0], cycle = lead.shootCycle;
@@ -489,13 +489,13 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
     }
 
-    // Track the edge per drone. A new drone inherits the held button, while
+    // Track the edge per projectile. A new projectile inherits the held button, while
     // actionPress preserves a release and re-press within one server tick.
-    function rightPressed(drone) {
-        const inputs = drone.tank.inputs;
+    function rightPressed(projectile) {
+        const inputs = projectile.tank.inputs;
         const held = inputs.attemptingRepel();
-        const pressed = held && (!drone.rightHeld || (inputs.actionPress & RIGHT));
-        drone.rightHeld = held;
+        const pressed = held && (!projectile.rightHeld || (inputs.actionPress & RIGHT));
+        projectile.rightHeld = held;
         return !inputs.deleted && pressed;
     }
 
@@ -630,6 +630,13 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             super(barrel, tank, definition, angle);
             this.baseAccel *= 0.3;
             this.lifeLength = barrel.definition.bullet.lifeLength * 88;
+            this.rightHeld = tank.inputs.attemptingRepel();
+        }
+        tick(tick) {
+            if (tick > this.spawnTick && !this.deletionAnimation && rightPressed(this)) {
+                return this.destroy();
+            }
+            super.tick(tick);
         }
         destroy(animate = true) {
             const barrel = this.barrelEntity;

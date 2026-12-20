@@ -238,6 +238,7 @@ export interface TankDef {
     };
     preAddon: string | null;
     postAddon: string | null;
+    autoTurret?: { size: number; speed: number; rangeFactor: number };
     sides: number;
     widthRatio?: number;
     borderWidth?: number;

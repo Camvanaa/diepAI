@@ -19,6 +19,15 @@ export function patchDamageIndicator(replace) {
 // Use the engine's spatial query, team checks, cloak visibility and firing arcs.
 // Only automatic weapons should change targets when a player enters their range.
 function patchWeaponTargeting(replace) {
+    // Configure the ring without modifying the mini turret shared with other addons.
+    replace("      const base = new AutoTurret(rotator, AutoTurretMiniDefinition);",
+        `      const tuning = this.owner.definition?.autoTurret;
+      const base = new AutoTurret(rotator, tuning ? {
+        ...AutoTurretMiniDefinition,
+        size: tuning.size,
+        bullet: { ...AutoTurretMiniDefinition.bullet, speed: tuning.speed }
+      } : AutoTurretMiniDefinition);
+      if (tuning) base.ai.effectiveRange *= tuning.rangeFactor;`);
     // Subclasses assign their own ranges after AI construction. Apply the bonus once
     // so spatial queries, drone leash checks and existing locks all use the same radius.
     replace("    this.viewRange = 1700;", `    this.isWeapon = owner instanceof AutoTurret || owner instanceof Drone;
@@ -125,6 +134,10 @@ function tankDefinitionsForMode(gamemode) {
     patchDamageIndicator(replace);
     patchWeaponTargeting(replace);
     patchSmasherSkills(replace);
+
+    // By default the engine uses absorption for outgoing push as well.
+    replace("* bulletDefinition.damage * bulletDefinition.absorbtionFactor;",
+        "* bulletDefinition.damage * (bulletDefinition.pushScale ?? bulletDefinition.absorbtionFactor);");
 
     const shoot = '    switch (this.definition.bullet.type) {\n      case "skimmer":';
     replace(shoot, `    switch (this.definition.bullet.type) {

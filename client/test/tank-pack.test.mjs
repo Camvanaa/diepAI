@@ -72,6 +72,61 @@ function spawn(id, game = new Game(Sandbox, "Sandbox")) {
     return { game, tank, run, fired };
 }
 
+test("every playable hull gains 50 base HP once, before level and Max Health bonuses", () => {
+    const previous = new Map([[33, 72], [50, 120], [56, 180], [64, 120]]);
+    for (const def of tanks.filter(Boolean)) {
+        const hp = (previous.get(def.id) ?? baseTanks[def.id]?.maxHealth ?? 72) + 50;
+        assert.equal(def.maxHealth, hp, def.name);
+    }
+    const { tank } = spawn(0);
+    tank.cameraEntity.setStat(6, 3);
+    for (const id of [0, 33, 50, 56, 64, 70, 0]) {
+        tank.setTank(id);
+        assert.equal(tank.healthData.values.maxHealth, tanks[id].maxHealth + 44 * 2 + 3 * 20, tanks[id].name);
+    }
+});
+
+test("multi-barrel tanks apply the new projectile stats and timings to every intended gun", () => {
+    for (const [id, count, health, damage] of [[2, 3, 0.8, 0.65], [5, 8, 1, 0.6], [14, 5, 0.9, 0.65], [18, 6, 0.9, 0.65]]) {
+        const { tank, fired } = spawn(id);
+        for (const gun of tank.barrels) gun.shoot();
+        assert.equal(fired().length, count);
+        for (const bullet of fired()) {
+            assert.equal(bullet.healthData.values.maxHealth, 2 * health, tanks[id].name);
+            assert.equal(bullet.damagePerTick, 7 * damage, tanks[id].name);
+        }
+    }
+    assert.ok(tanks[42].barrels.every(b => b.reload === 1.75));
+    assert.ok(tanks[43].barrels.every(b => b.recoil === 0.25 && b.bullet.speed === 1.25));
+    assert.ok(tanks[19].barrels.every(b => b.bullet.speed === 1.6));
+    assert.ok(tanks[67].barrels.every(b => b.bullet.speed === 1.8 && b.reload === 0.8));
+    assert.deepEqual(tanks[68].barrels.map(b => b.size), [60, 60, 60, 60, 85.5, 85.5, 85.5, 85.5]);
+});
+
+test("sniper and gunner bullets resist knockback without losing outgoing push", () => {
+    assert.equal(tanks[22].fieldFactor, 0.6);
+    for (const [id, absorption] of [[6, 0.3], [15, 0.3], [21, 0.3], [22, 0.15], [20, 0.6], [39, 0.6], [67, 0.5]]) {
+        const { tank, fired } = spawn(id);
+        for (const barrel of tank.barrels) barrel.shoot();
+        assert.equal(fired().length, tank.barrels.length);
+        for (const shot of fired()) {
+            if (absorption <= 0.3) assert.equal(shot.baseAccel, 32, tanks[id].name);
+            assert.equal(shot.physicsData.values.absorbtionFactor, absorption, tanks[id].name);
+            assert.equal(shot.physicsData.values.pushFactor, 7 / 3 * shot.barrelEntity.definition.bullet.damage, tanks[id].name);
+        }
+    }
+});
+
+test("the Tri-Angle branch has no front recoil and preserves the inner thrusters", () => {
+    for (const id of [9, ...tanks[9].sandboxUpgrades]) {
+        const front = tanks[id].barrels[0];
+        assert.equal(front.angle, 0, tanks[id].name);
+        assert.equal(front.recoil, 0, tanks[id].name);
+    }
+    assert.deepEqual(tanks[23].barrels.map(b => b.recoil), [0, 0.5, 0.5, 2.5, 2.5]);
+    assert.deepEqual(tanks[24].barrels.slice(0, 3).map(b => b.reload), [1, 1, 1]);
+});
+
 function flameFixture(points = 7, durationPoints = 0, teamColor) {
     const { game, tank, run, fired } = spawn(61);
     const { tank: victim } = spawn(0, game);
@@ -375,7 +430,7 @@ test("Predator finishes a tapped burst before switching to a synchronized stack"
     run(F, 10);
     run(PRIMARY, 35);
     assert.deepEqual(fired().map(b => b.spawnTick), [1, 9, 17, 41, 41, 41]);
-    assert.deepEqual(fired().map(b => b.baseAccel), [33, 33, 33, 28, 28, 28]);
+    assert.deepEqual(fired().map(b => b.baseAccel), [32, 32, 32, 28, 28, 28]);
     const stack = fired().slice(3);
     for (const b of stack) {
         assert.equal(b.positionData.values.x, stack[0].positionData.values.x);
@@ -386,7 +441,7 @@ test("Predator finishes a tapped burst before switching to a synchronized stack"
     run(PRIMARY | F, 45);
     assert.equal(fired().length, 7);
     assert.equal(fired()[6].spawnTick, 86, "switching back cannot shorten the stack's reload");
-    assert.equal(fired()[6].baseAccel, 33);
+    assert.equal(fired()[6].baseAccel, 32);
 });
 
 test("Predator bursts reload 15% faster at every Reload level and retain staggered shots", () => {
@@ -842,8 +897,23 @@ function targetingFixture(id, flags = 0) {
     return { game, tank, weapon, ai, place, player, scan };
 }
 
-test("turrets and drones acquire and retain targets out to 110% of their original radius", () => {
-    for (const [id, radius] of [[39, 1870], [41, 1870], [50, 1870], [12, 990], [25, 990], [52, 990], [72, 990], [48, 2200]]) {
+test("only Auto 3 and Auto 5 get longer and faster ring turrets", () => {
+    for (const [id, count] of [[40, 5], [41, 3], [39, 1], [44, 1]]) {
+        const { tank, run } = spawn(id);
+        run(0, 2);
+        const mounts = tank.children.filter(e => e.ai);
+        assert.equal(mounts.length, count);
+        for (const { turret, ai } of mounts) {
+            assert.equal(turret.definition.size, count > 1 ? 60.5 : 55);
+            assert.equal(turret.bulletAccel, count > 1 ? 25 : 24);
+            assert.equal(turret.definition.bullet.absorbtionFactor, 1);
+            assert.equal(ai.viewRange, count > 1 ? 2337.5 : 1870);
+        }
+    }
+});
+
+test("turrets and drones acquire and drop targets at their own range limits", () => {
+    for (const [id, radius] of [[39, 1870], [40, 2337.5], [41, 2337.5], [50, 1870], [12, 990], [25, 990], [52, 990], [72, 990], [48, 2200]]) {
         const { ai, scan, player, place } = targetingFixture(id, id === 48 ? PRIMARY : 0);
         assert.equal(ai.viewRange, radius, tanks[id].name);
         const enemy = player(radius - 1);
@@ -999,12 +1069,15 @@ test("Auto Smasher uses one rotating twin mount during idle, target switches and
     turn();
     turn();
     assert.ok(ai.target === first);
+    // Let both barrels fire before switching, regardless of the AI's scan phase.
+    turn();
+    turn();
     first.healthData.health = 0;
     turn();
     turn();
     assert.ok(ai.target === second);
     assert.ok(Math.abs(Math.abs(weapon.positionData.values.angle) - Math.PI) < 1e-6);
-    for (let i = 0; i < 18; i++) turn();
+    for (let i = 0; i < 16; i++) turn();
     const bullets = game.entities.inner.filter(e => e instanceof Bullet && e.tank === weapon);
     assert.deepEqual(bullets.map(b => b.barrelEntity.definition.offset), [-12, 12, -12, 12, -12, 12]);
     assert.equal(bullets[1].spawnTick - bullets[0].spawnTick, 2);
@@ -1444,6 +1517,52 @@ test("Star extends only the left-click orbit by 10%, including the fixed offset"
         const here = ammo.positionData.values;
         assert.ok(Math.abs(Math.hypot(here.x - x, here.y - y) - radius) < 0.01);
     }
+});
+
+test("Blaster right click detonates only the shooter's airborne rockets, once per press", () => {
+    const { game, tank, advance } = skillPlayer(70);
+    const { tank: other } = skillPlayer(70, game, -2000);
+    const shots = owner => game.entities.inner.filter(e => e instanceof Bullet && e.tank === owner);
+    const fragments = () => shots(tank).filter(e => e instanceof Trap);
+    other.barrels[0].shoot();
+    advance(PRIMARY);
+    advance(0, 5);
+    tank.barrels[0].shoot();
+    advance();
+    assert.equal(shots(tank).length, 2);
+    assert.equal(fragments().length, 0);
+    advance(RIGHT);
+    assert.equal(shots(tank).length, 20);
+    assert.equal(fragments().length, 20);
+    assert.equal(shots(other).length, 1);
+    assert.ok(!(shots(other)[0] instanceof Trap));
+
+    tank.barrels[0].shoot();
+    advance(RIGHT, 3);
+    assert.equal(shots(tank).length, 21);
+    assert.equal(fragments().length, 20);
+    advance();
+    advance(RIGHT);
+    assert.equal(fragments().length, 30);
+    assert.equal(shots(other).length, 1);
+});
+
+test("Blaster rockets born on the click wait for a new press, including a fast re-press", () => {
+    const { game, tank, run, fired } = spawn(70);
+    tank.inputs.actionPress = RIGHT;
+    run(PRIMARY | RIGHT);
+    const rocket = fired()[0];
+    rocket.tick(game.tick);
+    tank.inputs.actionPress = 0;
+    run(RIGHT);
+    rocket.tick(game.tick);
+    assert.equal(fired()[0], rocket);
+    tank.inputs.actionPress = RIGHT;
+    run(RIGHT);
+    const { x, y } = rocket.positionData.values;
+    rocket.tick(game.tick);
+    assert.equal(fired().length, 10);
+    assert.ok(fired().every(e => e instanceof Trap && e.positionData.values.x === x && e.positionData.values.y === y));
 });
 
 test("Blaster halves rocket launch speed and reduces fragment travel by 25% at every Bullet Speed level", t => {

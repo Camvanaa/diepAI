@@ -5,7 +5,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
         throw new Error("Unexpected base tank table");
     }
 
-    const live = base.slice();
+    const live = structuredClone(base);
 
     // The protocol uses the array index as the tank ID, including the two empty base slots.
     for (const tank of sandboxTanks) {
@@ -16,27 +16,39 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
     }
 
     // Changes to existing tanks apply in all modes.
-    function withBulletSpeed(tank, speed) {
-        return tank.barrels.map(barrel => ({
-            ...barrel,
-            bullet: {
-                ...barrel.bullet,
-                speed,
-            },
-        }));
+    function tuneGuns(id, bullet, gun = {}) {
+        for (const barrel of live[id].barrels) {
+            Object.assign(barrel, gun);
+            Object.assign(barrel.bullet, bullet);
+        }
     }
 
-    // Stalker
-    live[21] = {
-        ...base[21],
-        barrels: withBulletSpeed(base[21], 1.6),
-    };
+    tuneGuns(2, { health: 0.8, damage: 0.65 }); // Triplet
+    tuneGuns(5, { damage: 0.6 }); // Octo Tank
+    for (const id of [14, 18]) tuneGuns(id, { health: 0.9, damage: 0.65 }); // Penta Shot, Triple Twin
+    tuneGuns(42, {}, { reload: 1.75 }); // Spread Shot
+    tuneGuns(43, { speed: 1.25 }, { recoil: 0.25 }); // Streamliner
 
-    // Ranger
-    live[22] = {
-        ...base[22],
-        barrels: withBulletSpeed(base[22], 1.6),
-    };
+    // Keep outgoing push unchanged when reducing the knockback a bullet receives.
+    for (const id of [6, 15, 21]) { // Sniper, Assassin, Stalker
+        tuneGuns(id, { speed: 1.6, absorbtionFactor: 0.3, pushScale: 1 });
+    }
+    tuneGuns(19, { speed: 1.6 }); // Hunter
+    live[22].fieldFactor = 0.6; // Ranger
+    tuneGuns(22, { speed: 1.6, absorbtionFactor: 0.15, pushScale: 1 });
+    for (const id of [20, 39]) { // Gunner and Auto Gunner body barrels only
+        tuneGuns(id, { absorbtionFactor: 0.6, pushScale: 1 });
+    }
+
+    // Auto 5 and Auto 3 use a ring of turrets. Leave other mini turrets unchanged.
+    for (const id of [40, 41]) {
+        live[id].autoTurret = { size: 60.5, speed: 1.25, rangeFactor: 1.25 };
+    }
+
+    // Tri-Angle, Booster and Fighter. The sandbox variants define their own front gun.
+    for (const id of [9, 23, 24]) live[id].barrels[0].recoil = 0;
+    for (const outer of live[23].barrels.slice(1, 3)) outer.recoil = 0.5;
+    for (const side of live[24].barrels.slice(1, 3)) side.reload = live[24].barrels[0].reload;
 
     // Hybrid and Overtrapper share Overlord's drone speed.
     const overlordSpeed = base[12].barrels.find(barrel => barrel.bullet.type === "drone").bullet.speed;
@@ -70,8 +82,9 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
         ...base[28],
         upgradeMessage: "Right click toggles the scope. Press F to switch between burst (+15% reload speed) and stacked fire.",
         postAddon: "predator",
-        barrels: withBulletSpeed(base[28], 1.65).map(barrel => ({
+        barrels: base[28].barrels.map(barrel => ({
             ...barrel,
+            bullet: { ...barrel.bullet, speed: 1.6 },
             stackReload: barrel.reload,
             reload: barrel.reload / 1.15,
         })),
@@ -127,6 +140,12 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
         stats: base[51].stats.map((stat, index) =>
             index === 1 ? { name: "Acceleration", max: 10 } : stat),
     };
+
+    // Apply the base HP bonus after class overrides. Sandbox definitions already
+    // contain their final HP, just like their other player-facing parameters.
+    for (let id = 0; id < base.length; id++) {
+        if (live[id]) live[id].maxHealth += 50;
+    }
 
     // Sandbox upgrade paths. Keep the original upgrades in the shared catalog.
     function link(id, additions, before = null) {
