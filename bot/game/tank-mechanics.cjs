@@ -4,7 +4,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     Barrel, Bullet, ClientCamera, ColorsHexCode, Drone, Entity, Flame, Inputs, LivingEntity, ObjectEntity, TankBody, Trap }) {
     const TANK = 2, ENEMY = 15, POISON = 7, FROST = 19, POISON_GLOW = 20;
     const VISIBLE = 1, DRAW_FIRST = 8, STAR = 16, NO_DAMAGE_FLASH = 128, TRAPEZOID = 1;
-    const LEFT_CLICK = 1, RELOAD = 1, DAMAGE = 2, PENETRATION = 3;
+    const LEFT_CLICK = 1, DAMAGE = 2, PENETRATION = 3;
+    const DISABLE_AUTO_TARGET = 1 << 13; // Native InputFlags.disableAutoTarget (N)
+    const HIDDEN_HEALTHBAR = 1, ALWAYS_SHOW_HEALTHBAR = 2; // HealthFlags in the Native client.
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
     const EMBER = 21;
@@ -27,13 +29,23 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     }
     class TwinAutoTurret extends AutoTurret {
         constructor(owner) {
-            const barrel = (offset, delay, damage) => ({
-                ...AutoTurretMiniDefinition, size: 45, width: 21, offset, delay, reload: 0.5,
-                bullet: { ...AutoTurretMiniDefinition.bullet, health: 0.65, damage, speed: 2.5 },
+            const barrel = ({ offset, delay, damage }) => ({
+                ...AutoTurretMiniDefinition,
+                size: 45,
+                width: 21,
+                offset,
+                delay,
+                reload: 0.5,
+                bullet: {
+                    ...AutoTurretMiniDefinition.bullet,
+                    health: 0.65,
+                    damage,
+                    speed: 2.5,
+                },
             });
-            super(owner, barrel(-12, 0, 0.5));
+            super(owner, barrel({ offset: -12, delay: 0, damage: 0.5 }));
             // Both barrels inherit the same mount angle, target and trigger.
-            this.second = new Barrel(this, barrel(12, 0.25, 0.4));
+            this.second = new Barrel(this, barrel({ offset: 12, delay: 0.25, damage: 0.4 }));
             this.second.physicsData.values.flags = this.turret.physicsData.values.flags;
         }
         tick(now) {
@@ -65,11 +77,19 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             super(owner);
             const [lead, ...followers] = owner.barrels;
             this.burst = owner.barrels.map(b => b.definition);
-            this.stack = this.burst.map((b, i) => ({
-                ...b, delay: 0,
+            this.stack = this.burst.map((barrel, i) => ({
+                ...barrel,
+                delay: 0,
+                reload: barrel.stackReload ?? barrel.reload,
                 // Bullet adds distance in world units, after scaling the barrel length.
-                get distance() { return lead.physicsData.values.size - owner.barrels[i].physicsData.values.size; },
-                bullet: { ...b.bullet, speed: 1.4, scatterRate: 0 },
+                get distance() {
+                    return lead.physicsData.values.size - owner.barrels[i].physicsData.values.size;
+                },
+                bullet: {
+                    ...barrel.bullet,
+                    speed: 1.4,
+                    scatterRate: 0,
+                },
             }));
             this.selected = this.burst;
             this.next = owner.barrels.length;
@@ -88,7 +108,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             if (pressed & RIGHT) this.scoped = !this.scoped;
             if (pressed & SPECIAL) {
                 this.selected = this.selected === this.burst ? this.stack : this.burst;
-                const mode = this.selected === this.stack ? "Stacked shot (1.4x)" : "Three-shot burst (1.65x)";
+                const mode = this.selected === this.stack ? "Stacked shot (1.4x)" : "Three-shot burst (1.6x, +15% reload speed)";
                 cameraEntity.getClient()?.notify(mode, 0x000000, 1800, "predator-mode");
             }
             const lead = barrels[0], cycle = lead.shootCycle;
@@ -155,18 +175,18 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
         // Reserved negative value on this non-physical child only. Old rings have a
         // non-negative push factor and the pinned renderer ignores this field for drawing.
-        glow.physicsData.pushFactor = -remaining * target.damageReduction;
+        glow.physicsData.pushFactor = -Math.max(0, remaining * target.damageReduction - (target.smasherSkill?.shield ?? 0));
     }
 
     class BurningFlame extends Flame {
         constructor(barrel, tank, definition, angle) {
             super(barrel, tank, definition, angle);
             const settings = barrel.definition.bullet;
-            const reload = tank.cameraEntity.cameraData.values.statLevels.values[RELOAD];
+            const durationPoints = tank.cameraEntity.cameraData.values.statLevels.values[PENETRATION];
             this.hits = new WeakSet();
             this.peakDamage = this.damagePerTick;
             this.burnDamage = this.peakDamage / settings.damage * settings.burnDamage;
-            this.burnDuration = settings.burnDuration + reload * settings.burnPerReload;
+            this.burnDuration = settings.burnDuration + durationPoints * settings.burnPerPoint;
             this.muzzleX = this.positionData.values.x;
             this.muzzleY = this.positionData.values.y;
 
@@ -176,17 +196,16 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             // preserving muzzle speed, lifetime and the original fade.
             const steps = this.lifeLength - 2;
             const coast = (1 - 0.9 ** steps) / 0.1;
-            const range = this.baseSpeed * coast * settings.rangeFactor;
-            this.sustain = (range - this.baseSpeed * coast) / (steps - coast);
-            this.rangeSquared = range * range;
+            this.range = this.baseSpeed * coast * settings.rangeFactor;
+            this.sustain = (this.range - this.baseSpeed * coast) / (steps - coast);
             this.falloff = 1 - settings.endDamageRatio;
         }
         tick(now) {
             super.tick(now);
             if (now === this.spawnTick + 1) this.baseAccel = this.sustain;
             const { x, y } = this.positionData.values;
-            const distanceSquared = (x - this.muzzleX) ** 2 + (y - this.muzzleY) ** 2;
-            this.damagePerTick = this.peakDamage * (1 - this.falloff * Math.min(1, distanceSquared / this.rangeSquared));
+            const distance = Math.hypot(x - this.muzzleX, y - this.muzzleY);
+            this.damagePerTick = this.peakDamage * (1 - this.falloff * Math.min(1, distance / this.range));
         }
         tankPackHit(target) {
             if (this.hits.has(target) || !alive(target) || !target.damageReduction) return;
@@ -296,53 +315,113 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         return state;
     }
 
+    function attachStatus(projectile, b, stats) {
+        const poison = b.type === "poison" || b.type === "poisondrone";
+        projectile.styleData.values.color = poison ? POISON : FROST;
+        const hit = new WeakSet();
+        projectile.tankPackHit = (target) => {
+            if (hit.has(target) || target.healthData.values.health <= 0 || !target.damageReduction) return;
+            hit.add(target);
+            const now = projectile.game.tick;
+            if (poison) {
+                // Convert the original 60 Hz poison to this server's 25 Hz tick rate.
+                const damage = b.poisonDamage * (1 + stats[DAMAGE] * 0.42857) * (60 / 25);
+                const until = now + Math.ceil(b.poisonDuration * (1 + stats[PENETRATION] * 0.75));
+                const state = effectsFor(target);
+                state.poison.set(projectile, { start: now, until, damage });
+                syncPoisonGlow(target, state);
+            } else effectsFor(target).frost.set(projectile, { until: now + b.slowDuration, ratio: b.slowRatio });
+        };
+    }
+
     class StatusRound extends Bullet {
         constructor(barrel, tank, definition, angle) {
             super(barrel, tank, definition, angle);
-            const b = barrel.definition.bullet;
-            const stats = tank.cameraEntity.cameraData.statLevels.values;
-            const poison = b.type === "poison";
-            this.styleData.values.color = poison ? POISON : FROST;
-            const hit = new WeakSet();
-            this.tankPackHit = (target) => {
-                if (hit.has(target) || target.healthData.values.health <= 0 || !target.damageReduction) return;
-                hit.add(target);
-                const now = this.game.tick;
-                if (poison) {
-                    // The snapshot's poison applied at 60Hz. Use the equivalent
-                    // damage per tick at this server's 25Hz, with normal kill credit.
-                    const damage = b.poisonDamage * (1 + stats[DAMAGE] * 0.42857) * (60 / 25);
-                    const until = now + Math.ceil(b.poisonDuration * (1 + stats[PENETRATION] * 0.75));
-                    const state = effectsFor(target);
-                    state.poison.set(this, { start: now, until, damage });
-                    syncPoisonGlow(target, state);
-                } else effectsFor(target).frost.set(this, { until: now + b.slowDuration, ratio: b.slowRatio });
-            };
+            attachStatus(this, barrel.definition.bullet, tank.cameraEntity.cameraData.statLevels.values);
         }
     }
 
-    // Only these new rounds enter this path, and only on real opposing collisions.
+    // A hit absorbed by a shield still applies its on-hit effects.
+    const effectiveHealth = entity => entity.healthData.values.health + (entity.smasherSkill?.shield ?? 0);
     function statusCollision(a, b) {
-        const hpA = a.healthData.values.health, hpB = b.healthData.values.health;
+        const hpA = effectiveHealth(a), hpB = effectiveHealth(b);
         LivingEntity.handleCollision(a, b);
-        if (b.healthData.values.health < hpB) a.tankPackHit?.(b);
-        if (a.healthData.values.health < hpA) b.tankPackHit?.(a);
+        if (effectiveHealth(b) < hpB) a.tankPackHit?.(b);
+        if (effectiveHealth(a) < hpA) b.tankPackHit?.(a);
     }
 
-    const dart = { angle: 0, offset: 0, size: 85, width: 50.4, delay: 0, reload: 0.25,
-        recoil: 0.5, isTrapezoid: true, trapezoidDirection: 0, addon: null,
-        bullet: { type: "poison", health: 2, damage: 0.01, speed: 1, scatterRate: 1,
-            lifeLength: 0.3, sizeRatio: 1, absorbtionFactor: 1, poisonDamage: 0.00075, poisonDuration: 30 } };
-    const thruster = { angle: Math.PI, offset: 0, size: 70, width: 50, delay: 0, reload: 0.15,
-        recoil: 3.5, isTrapezoid: true, trapezoidDirection: 0, addon: null,
-        bullet: { type: "drone", health: 0.3, damage: 0.6, speed: 1, scatterRate: 5,
-            lifeLength: 0.2, sizeRatio: 0.6, absorbtionFactor: 0.1 } };
+    // Each side of a Plaguebringer carrier has its own non-refilling magazine.
+    const launcherScale = 0.9;
+    const poisonLauncher = {
+        offset: 0,
+        size: 85 * launcherScale,
+        width: 50.4 * launcherScale,
+        delay: 0,
+        reload: 1,
+        recoil: 0,
+        isTrapezoid: true,
+        trapezoidDirection: 0,
+        addon: null,
+        droneCount: 4,
+        canControlDrones: true,
+        bullet: {
+            type: "poisondrone",
+            health: 2,
+            damage: 0.01,
+            speed: 0.8,
+            scatterRate: 1,
+            lifeLength: -1,
+            sizeRatio: 1 / launcherScale, // Keep drone size independent of the narrower muzzle.
+            absorbtionFactor: 1,
+            poisonDamage: 0.00075,
+            poisonDuration: 30,
+        },
+    };
+
+    // Tyrant rocket drone's rear thruster
+    const thruster = {
+        angle: Math.PI,
+        offset: 0,
+        size: 70,
+        width: 50,
+        delay: 0,
+        reload: 0.15,
+        recoil: 3.5,
+        isTrapezoid: true,
+        trapezoidDirection: 0,
+        addon: null,
+        bullet: {
+            type: "drone",
+            health: 0.3,
+            damage: 0.6,
+            speed: 1,
+            scatterRate: 5,
+            lifeLength: 0.2,
+            sizeRatio: 0.6,
+            absorbtionFactor: 0.1,
+        },
+    };
+
     const alive = (tank) => Entity.exists(tank) && !tank.deletionAnimation && tank.healthData.values.health > 0;
     // A player can be human or bot controlled. Arena tanks such as Dominators
     // have their own AI and stay in the ordinary target pool.
     const isPlayer = entity => TankBody.isTank(entity) && !entity.ai &&
         entity.cameraEntity.cameraData.values.player === entity;
     const isLiveTarget = entity => entity.healthData && alive(entity) && entity.styleData.values.opacity > 0;
+    function suspendTargeting(ai) {
+        // Rotating mounts share their root's inputs. A drone can launch other drones.
+        let tank = ai.owner.rootParent;
+        while (tank instanceof Drone) tank = tank.tank;
+        if (!(tank.inputs?.flags & DISABLE_AUTO_TARGET)) return false;
+        if (ai.target) {
+            ai.target = null;
+            ai.state = 0; // AIState.idle
+            ai.inputs.flags = 0;
+            ai.inputs.movement.set({ x: 0, y: 0 });
+        }
+        return true;
+    }
+
     function canTrack(ai, entity) {
         if (!isLiveTarget(entity) || !entity.isPhysical || !entity.physicsData.values.sides ||
             entity.relationsData.values.team === ai.owner.relationsData.values.team) return false;
@@ -352,9 +431,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
 
     function aimDrone(ai, target) {
         const drone = ai.owner, pos = drone.positionData.values, goal = target.positionData.values;
-        // Minions and contaminators aim a gun while strafing. Contact drones
+        // Minions aim a gun while strafing. Contact drones
         // steer the hull itself, which retains 90% of its velocity each tick.
-        const gun = !drone.usePosAngle && (drone.minionBarrel || drone.weapon);
+        const gun = !drone.usePosAngle && drone.minionBarrel;
         const speed = gun ? gun.bulletAccel : ai.aimSpeed;
         if (!(speed > 0)) return ai.aimAtTarget();
         const dx = goal.x - pos.x, dy = goal.y - pos.y;
@@ -383,40 +462,115 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     class ArmedDrone extends Drone {
         constructor(barrel, tank, definition, angle) {
             super(barrel, tank, definition, angle);
-            this.rocket = barrel.definition.bullet.type === "rocketdrone";
+            this.rocket = true;
             this.cameraEntity = tank.cameraEntity;
             this.inputs = new Inputs();
             this.reloadTime = tank.reloadTime;
-            if (this.rocket) onlyTanks(this, 1250 * tank.scaleFactor);
-            else {
-                this.physicsData.values.sides = 4;
-                this.physicsData.values.size *= 1.2;
-                this.usePosAngle = false;
-            }
+            onlyTanks(this, 1250 * tank.scaleFactor);
             this.scaleFactor = this.physicsData.values.size / 50;
-            this.weapon = new Barrel(this, this.rocket ? thruster : dart);
-            if (this.rocket) this.weapon.styleData.values.color = this.styleData.values.color;
+            this.weapon = new Barrel(this, thruster);
+            this.weapon.styleData.values.color = this.styleData.values.color;
         }
         tickMixin(tick) {
             this.reloadTime = this.tank.reloadTime;
             this.weapon.calculateStatData();
-            const manual = this.canControlDrones && !this.tank.inputs.deleted &&
-                (this.tank.inputs.attemptingShot() || this.tank.inputs.attemptingRepel());
-            const hasTarget = manual || this.ai.state !== 0;
-            this.inputs.flags = (this.rocket ? tick - this.spawnTick >= this.reloadTime : hasTarget) ? LEFT_CLICK : 0;
-            if (!this.rocket) {
-                const mouse = (manual ? this.tank.inputs : this.ai.inputs).mouse;
-                const dist = mouse.distanceToSQ(this.positionData.values);
-                const angle = this.positionData.values.angle;
-                this.movementAngle = !hasTarget ? angle : angle + (dist < 500 ** 2 / 4 ? Math.PI : dist < 500 ** 2 ? Math.PI / 2 : 0);
-            }
+            this.inputs.flags = tick - this.spawnTick >= this.reloadTime ? LEFT_CLICK : 0;
             super.tickMixin(tick);
+        }
+    }
+
+    class PoisonLauncher extends Barrel {
+        launched = 0;
+        tick(tick) {
+            const carrier = this.tank;
+            if (!carrier.deployed || carrier.inputs.deleted || this.launched >= this.definition.droneCount) return;
+            this.calculateStatData();
+            super.tick(tick);
+        }
+    }
+
+    // Track the edge per projectile. A new projectile inherits the held button, while
+    // actionPress preserves a release and re-press within one server tick.
+    function rightPressed(projectile) {
+        const inputs = projectile.tank.inputs;
+        const held = inputs.attemptingRepel();
+        const pressed = held && (!projectile.rightHeld || (inputs.actionPress & RIGHT));
+        projectile.rightHeld = held;
+        return !inputs.deleted && pressed;
+    }
+
+    class PlagueCarrier extends Drone {
+        constructor(barrel, tank, definition, angle) {
+            super(barrel, tank, definition, angle);
+            this.canRepel = false;
+            this.deployed = false;
+            this.rightHeld = tank.inputs.attemptingRepel();
+            this.cameraEntity = tank.cameraEntity;
+            this.inputs = tank.inputs;
+            this.reloadTime = tank.reloadTime;
+            this.physicsData.values.sides = 4;
+            this.physicsData.values.size *= 1.2;
+            this.scaleFactor = this.physicsData.values.size / 50;
+            this.launchers = Array.from({ length: 4 }, (_, i) =>
+                new PoisonLauncher(this, { ...poisonLauncher, angle: i * Math.PI / 2 }));
+        }
+        checkDeployment() {
+            if (this.deployed || this.deletionAnimation || !rightPressed(this)) return;
+            this.deployed = true;
+            this.ai.target = null;
+            this.ai.tick = () => {};
+        }
+        applyPhysics() {
+            this.checkDeployment();
+            // Clear momentum before movement, including knockback applied by this tick's collisions.
+            if (this.deployed) this.velocity.set({ x: 0, y: 0 });
+            super.applyPhysics();
+        }
+        tick(tick) {
+            if (!Entity.exists(this.barrelEntity) || !alive(this.tank)) this.destroy();
+            this.checkDeployment();
+            if (!this.deployed && !this.deletionAnimation) return super.tick(tick);
+            this.inputs = this.tank.inputs;
+            this.reloadTime = this.tank.reloadTime;
+            // Advance child barrels and death animation without steering or launch thrust.
+            ObjectEntity.prototype.tick.call(this, tick);
+        }
+        checkExhausted() {
+            if (alive(this) && this.launchers.every(gun => gun.launched === gun.definition.droneCount && !gun.droneCount)) {
+                this.destroy();
+            }
+        }
+    }
+
+    class PoisonDrone extends Drone {
+        constructor(launcher, carrier, angle) {
+            super(launcher, carrier, carrier.tankDefinition, angle);
+            this.canRepel = false;
+            this.launcher = launcher;
+            ++launcher.launched;
+            // Spawn at the carrier, but keep player controls, kill credit and lifetime
+            // tied to the original tank even if the carrier is destroyed first.
+            this.tank = this.relationsData.values.owner = carrier.tank;
+            this.barrelEntity = carrier.barrelEntity;
+            attachStatus(this, launcher.definition.bullet, this.tank.cameraEntity.cameraData.statLevels.values);
+        }
+        destroy(animate = true) {
+            if (!this.hash) return;
+            if (!this.deletionAnimation) {
+                --this.launcher.droneCount;
+                this.launcher.tank.checkExhausted();
+            }
+            // Only the sub-barrel owns a slot for this drone.
+            Bullet.prototype.destroy.call(this, animate);
         }
     }
 
     class SplittingCell extends Drone {
         constructor(barrel, tank, definition, angle, generation = 0, family = { live: 0 }) {
             super(barrel, tank, definition, angle);
+            this.canRepel = false;
+            this.rightHeld = tank.inputs.attemptingRepel();
+            this.healthData.values.flags = ALWAYS_SHOW_HEALTHBAR;
             this.generation = generation;
             this.family = family;
             ++family.live;
@@ -428,17 +582,32 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             const ratio = barrel.definition.bullet.splitParams.sizeRatio ** generation;
             this.physicsData.values.size *= ratio;
             this.healthData.values.maxHealth = tank.healthData.values.maxHealth * 0.3 * ratio;
-            this.healthData.values.health = this.healthData.values.maxHealth * 0.3;
+            this.healthData.values.health = this.healthData.values.maxHealth * (generation === 0 ? 0.3 : 1);
             this.damagePerTick = (20 + 6 * this.cameraEntity.cameraData.statLevels.values[5]) * 0.3 * ratio;
             this.baseAccel = this.cameraEntity.cameraData.values.movementSpeed * 10 * 0.9 ** generation;
             this.ai.aimSpeed = this.ai.movementSpeed = this.baseAccel;
             onlyTanks(this, 1250 * tank.scaleFactor);
             new CellArmor(this);
         }
+        tick(tick) {
+            if (!this.hash) return;
+            // A child can tick immediately after creation. Consume each click
+            // only on cells that already existed before this tick.
+            if (tick > this.spawnTick && rightPressed(this) && alive(this) && this.canSplit()) {
+                this.destroy();
+                return;
+            }
+            super.tick(tick);
+        }
+        canSplit() {
+            const barrel = this.barrelEntity;
+            return Entity.exists(barrel) && alive(this.tank) &&
+                this.generation < barrel.definition.bullet.splitParams.maxSplitCount;
+        }
         destroy(animate = true) {
             if (!this.hash) return;
             const barrel = this.barrelEntity, p = barrel.definition.bullet.splitParams;
-            if (animate && !this.deletionAnimation && this.generation < p.maxSplitCount && Entity.exists(barrel) && alive(this.tank)) {
+            if (animate && !this.deletionAnimation && this.canSplit()) {
                 const { x, y, angle } = this.positionData.values;
                 for (let i = 0; i < p.splitBulletCount; ++i) {
                     const aim = angle + (i - (p.splitBulletCount - 1) / 2) * p.splitAngle;
@@ -460,25 +629,42 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         constructor(barrel, tank, definition, angle) {
             super(barrel, tank, definition, angle);
             this.baseAccel *= 0.3;
-            this.baseSpeed *= 2;
             this.lifeLength = barrel.definition.bullet.lifeLength * 88;
+            this.rightHeld = tank.inputs.attemptingRepel();
+        }
+        tick(tick) {
+            if (tick > this.spawnTick && !this.deletionAnimation && rightPressed(this)) {
+                return this.destroy();
+            }
+            super.tick(tick);
         }
         destroy(animate = true) {
             const barrel = this.barrelEntity;
             if (animate && this.hash && !this.deletionAnimation && Entity.exists(barrel) && alive(this.tank)) {
                 const original = barrel.definition;
-                const b = original.bullet, p = b.splitParams;
+                const bullet = original.bullet;
+                const { sizeRatio, splitBulletCount, splitAngle, rangeFactor } = bullet.splitParams;
                 const { x, y, angle } = this.positionData.values;
-                barrel.definition = { ...original, bullet: { ...b, type: "trap", damage: b.damage * p.sizeRatio,
-                    health: b.health * p.sizeRatio, lifeLength: b.lifeLength * 0.5 } };
+                barrel.definition = {
+                    ...original,
+                    bullet: {
+                        ...bullet,
+                        type: "trap",
+                        damage: bullet.damage * sizeRatio,
+                        health: bullet.health * sizeRatio,
+                        lifeLength: bullet.lifeLength * 0.5,
+                    },
+                };
                 try {
-                    for (let i = 0; i < p.splitBulletCount; ++i) {
-                        const aim = angle + i * p.splitAngle;
+                    for (let i = 0; i < splitBulletCount; ++i) {
+                        const aim = angle + i * splitAngle;
                         const trap = new Trap(barrel, this.tank, this.tankDefinition, aim);
                         trap.positionData.values.x = x;
                         trap.positionData.values.y = y;
                         trap.physicsData.values.size *= 0.2;
-                        trap.addVelocity(aim, 100);
+                        // Scale both the burst impulse and Trap's launch impulse on the next tick.
+                        trap.addVelocity(aim, 100 * rangeFactor);
+                        trap.baseSpeed *= rangeFactor;
                     }
                 } finally { barrel.definition = original; }
                 animate = false;
@@ -491,7 +677,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     // spaced ring around the body, up to 1 + Health Regen. Triangles gain half of what each Body
     // Damage and Max Health point gives the body; the ring turns with the movement speed.
     const BODY_DAMAGE = 5, MAX_HEALTH = 6, HEALTH_REGEN = 7;
-    const NO_OWN_TEAM_COLLISION = 8, CAN_ESCAPE_ARENA = 256, HIDDEN_HEALTHBAR = 1;
+    const NO_OWN_TEAM_COLLISION = 8, CAN_ESCAPE_ARENA = 256;
     const TAU = 2 * Math.PI, RING_PADDING = 55 * Math.SQRT1_2;
     const rings = new WeakMap();
     const ringOf = (tank) => {
@@ -650,6 +836,6 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         return ENEMY;
     }
 
-    return { ArmedDrone, SplittingCell, StatusRound, TrapRocket, BurningFlame, statusCollision, packetColor, zoomActive,
-        isPlayer, isLiveTarget, canTrack, aimDrone };
+    return { ArmedDrone, PlagueCarrier, PoisonDrone, SplittingCell, StatusRound, TrapRocket, BurningFlame, statusCollision, packetColor, zoomActive,
+        isPlayer, isLiveTarget, canTrack, aimDrone, DISABLE_AUTO_TARGET, suspendTargeting, effectiveHealth };
 };

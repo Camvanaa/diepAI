@@ -20,26 +20,60 @@
 - 发布：北京时间 15:53:48 欧服（`sandbox-tanks-00d0317995b4`）、15:56:54 上海服（`sandbox-tanks-f81df591ea5b`）。两服均在空服时只替换 `app/server.js` 和 `app/client/loader.js`。上海把沙盒限定叠加到毒伤反馈包 `75afa50b1e50`，现有 Native 和 `/mix` 已包含沙盒选车逻辑，未覆盖触屏前端。两服公网房间列表、车型数据及加载器校验通过，默认模型与信念权重不变。
 - 回滚：在对应主机的 `/opt/diep-game/releases/<发布名>/previous/` 备份中核对哈希，空服时成对原子换回 `app/server.js` 和 `app/client/loader.js`，再重启 `diep-game`。上海回滚到 `75afa50b1e50`，保留此前的毒伤反馈与触屏更新。
 
+## 怎样修改坦克数值
+
+在 [SandboxTankDefinitions.json](bot/game/SandboxTankDefinitions.json) 里搜索车名，例如 `"name": "Flame Thrower"`。这里按 ID 排列了 56–74 共 19 辆沙盒车，字段顺序与原版坦克表一致。
+
+| 想修改的内容 | 对应字段或文件 |
+| --- | --- |
+| 车体 | `speed` 是移速，`maxHealth` 是基础血量，`absorbtionFactor` 是受到的击退系数。 |
+| 每根炮管 | `barrels` 按炮管逐根列出。`angle` 用弧度表示，`reload` 控制装填间隔，`fireInput` 的 128 对应右键，4096 对应 F 键。 |
+| 弹药 | 每根炮管的 `bullet` 单独配置。`health` 是基础穿透系数，`damage` 是伤害系数，`speed` 是弹速系数。`absorbtionFactor` 控制弹药受到的击退，`pushScale` 单独控制对外推力，省略时沿用 `absorbtionFactor`。要同时调整喷火器的两个炮口，需修改两处 `bullet`。 |
+| 灼烧 | `burnInterval`、`burnDuration`、`burnPerPoint` 分别控制结算间隔、初始时长、每点增加的时长。每秒 25 个游戏刻，12.5 刻是 0.5 秒，18.75 刻是 0.75 秒。 |
+| 配点面板 | `stats` 中的 `name` 是显示名，`max` 是加点上限。引擎按位置读取属性，修改名称时保留原顺序。 |
+| 原版车调整和沙盒升级路线 | 在 [tank-pack.cjs](bot/game/tank-pack.cjs) 里搜索车名。 |
+| 特殊技能 | [tank-mechanics.cjs](bot/game/tank-mechanics.cjs) 定义叠弹、自动炮、灼烧和三角弹药等机制。[cloak.ts](shared/cloak.ts) 定义主动隐身。[smasher-skills.cjs](bot/game/smasher-skills.cjs) 处理 Spike 加速、Mega Smasher 护盾和 Landmine 预警。 |
+
 ## 当前沙盒平衡改动
 
-- Predator 单击右键固定视野，再次单击后 Native 客户端平滑回到坦克视角。F 切换三连发（默认，弹速 1.65 倍）和重击（三发同时从同一炮口射出，弹速 1.4 倍）。切换保留装填进度，本轮三连发打完后再切换。Ranger 和 Stalker 弹速均为 1.6 倍。
+- 所有玩家车型的基础最大血量增加 50，等级与配点加成不变。普通车为 100，Overtrapper 和大多数沙盒车为 122，Auto Smasher 和 Cell 为 170，Mega Smasher 为 230。沙盒 JSON 已含这 50 点，原版车在 `tank-pack.cjs` 中统一增加。
+- Triplet 子弹生命系数为 0.8，Penta Shot 和 Triple Twin 为 0.9，三者伤害系数均为 0.65。Octo Tank 八根炮管的子弹伤害系数均为 0.6。Spread Shot 的装填间隔系数从 2 降至 1.75。
+- Streamliner 弹速系数为 1.25，后坐力为 0.25。Fortress 的四根子弹炮管从 95 缩短至 85.5，陷阱炮管不变。
+- Sniper、Assassin、Stalker、Ranger 和 Hunter 弹速系数均为 1.6。前三者的子弹受击退系数为 0.3，Ranger 为 0.15，Ranger 的视野系数为 0.6。
+- Gunner 和 Auto Gunner 的四根主炮子弹受击退系数为 0.6，Auto Gunner 顶炮不变。Fast Gunner 弹速系数为 1.8，子弹受击退系数为 0.5，装填间隔系数从 1.2 降到 0.8，装填速率提高 50%。
+- Tri-Angle、Booster、Fighter、Auto Tri-Angle、Bomber 和 Falcon 的主炮后坐力均为 0。Fighter 两门侧炮与主炮装填间隔相同。Booster 最外侧两门尾炮的后坐力从 0.2 提高到 0.5，内侧两门保持 2.5。
+
+- Viper（ID 71）和 Glacier（ID 73）移到 Assassin 的 45 级升级分支。Sniper 先升到 Assassin，再选择 Ranger、Stalker、Viper 或 Glacier。Viper 的子弹伤害配点显示为 `Poison Concentration`，数值不变。
+- Predator 单击右键固定视野，再次单击后 Native 客户端平滑回到坦克视角。F 切换三连发（默认，弹速 1.6 倍）和重击（三发同时从同一炮口射出，弹速 1.4 倍）。三连发装填速率提高 15%，装填间隔为原来的 `1 / 1.15`，重击装填速率不变。切换时保留当前齐射的装填进度和速率，新模式从下一轮生效。
 - Stalker 单击右键、Manager 按 F 后，均在 1.5 秒内渐隐，从开启起本体减速 30%，最多持续 20 秒（含渐隐）。Stalker 破隐后以正常移速的 75% 移动 8 秒，Manager 破隐后立即恢复正常移速。Landmine 仍用 2 秒渐隐。
 - Manager 开启隐身后生成第 6 架新无人机时提前破隐。破隐后冷却 30 秒。无人机上限为 6 架，已有无人机不计入，满编时隐身倒计时继续。无人机从出生时完全隐形到完全显形需要 2 秒。出生后首秒或本体隐身期间（含渐隐），无人机移速为 1.2 倍，两种加速不叠加。
 - Overtrapper 的两侧炮管分别提供 4 架可手控无人机和 4 架自主行动的无人机，共 8 架。Overtrapper 和 Hybrid 的无人机与 Overlord 共用 0.8 的速度倍率，陷阱和主炮弹速保持不变。
-- Flame Thrower（ID 61）的两个炮口都增加 50% 射程，初速和火焰寿命保持不变。按火焰从炮口飞行的距离计算，直伤倍率为 `1 − 0.75 × (距离 / 最大射程)²`，最低 25%。
-- 灼烧持续 `0.5 + 0.75 × 装填点数` 秒。每 0.5 秒造成 `(7 + 3 × 火焰伤害点数) × 0.2` 伤害，满点单次 5.6，不随距离衰减。再次命中只刷新持续时间，不叠加伤害，也不推迟下一次扣血。扩散方块大小不一，最大为点燃目标的火焰弹的 80%。无队伍时沿用橙色，有队伍时使用发射者的队伍颜色。
+- Plaguebringer（ID 72）保留 7 架母机上限。右键单击将当前的方形母机固定在原地，两种无人机都不再右键扩散。长按右键不会固定之后补充的母机，需要再次单击。
+- 本体的三根炮管装填系数从 9 调到 18，母机生成速率减半。每架母机的四个炮口长宽各缩小 10%，毒无人机尺寸不变。子炮口装填系数从 0.25 调到 1，发射速率降至原来的 25%。不加装填时，本体每根炮管两次发射间隔为 10.8 秒，母机每个炮口为 0.6 秒。
+- 只有固定的母机能发射毒无人机。按住左键或开启 E 自动开火时，母机四边的炮口各发射 4 架，共 16 架。停火会暂停发射，重新开火继续使用剩余额度。已发射的毒无人机被击毁后不补发。每架母机独立计数，发满 16 架且全部被击毁后自毁。
+- 开火时，未固定的母机和毒无人机飞向鼠标。停火后自动追敌。毒无人机没有寿命限制，母机被击毁后仍可作战，玩家换车或阵亡时清除。速度系数为 0.8，沿用原毒弹的耐久系数 2、直伤系数 0.01、毒伤系数 0.00075 和基础中毒时长 30 刻。子炮口配置见 [tank-mechanics.cjs](bot/game/tank-mechanics.cjs) 中的 `poisonLauncher`。
+- Flame Thrower（ID 61）两个炮口的 `rangeFactor` 从 1.5 降至 1.2，射程比上一版缩短 20%，初速和火焰寿命保持不变。直伤倍率随离开炮口的距离线性衰减，计算公式为 `1 − 0.75 × 距离 / 最大射程`，半程为 62.5%，最低为 25%。
+- 原子弹穿透栏改名为 `Flame Duration`，最多加 7 点。火焰弹的基础穿透系数为 1，实际耐久为 `2 + 1.5 × Flame Duration 点数`，满点 12.5。火焰在碰撞中耗尽耐久时，实际直伤会按碰撞比例降低。灼烧持续 `0.5 + 0.75 × Flame Duration 点数` 秒，满点 5.75 秒。Reload 只影响射速。
+- 灼烧每 0.5 秒造成 `(7 + 3 × 火焰伤害点数) × 0.2` 伤害，满点单次 5.6，不随距离衰减。再次命中只刷新持续时间，不叠加伤害，也不推迟下一次扣血。扩散方块大小不一，最大为点燃目标的火焰弹的 80%。无队伍时沿用橙色，有队伍时使用发射者的队伍颜色。
 - Star 保留 Triassassin 的 ID 74 和升级路线。基础移速为 1 倍，受到的击退为 0.8 倍，本体碰撞半径和底座缩小 15%，三种轨道半径保持不变。三层五边形底座等大，与 Smasher 同色。由慢到快每个游戏刻分别旋转 0.05、0.10、0.15 弧度。
-- Landmine、Auto Smasher、Cell 的基础移速为 1.15 倍，Spike 为 1.2 倍。四辆车受到的击退都为 0.8 倍。Mega Smasher 的基础移速为 1.1 倍，受到的击退维持 0.1 倍。各车撞退别人的力度不变。
-- 自动炮和无人机在原索敌范围和射界内优先锁定可见的敌方玩家。目标开启隐身时立即脱锁，渐隐期间和 Landmine 近距离显示轮廓时也无法自动锁定。无人机会根据目标速度和自身惯性预判拦截点，手动控制和驱散仍然优先。
+- Landmine、Auto Smasher、Cell 的基础移速为 1.15 倍。它们和 Spike 受到的击退都是 0.8 倍，撞退别人的力度不变。
+- 隐身 Landmine 靠近 600 单位以内的敌人时，敌人头顶会出现迷你 Landmine 警示标志。渐隐开始时即生效，越近越清晰。能看到这名敌人的其他玩家也能看到标志。多辆 Landmine 同时靠近时只显示一个，亮度按最近一辆计算。
+- Spike（ID 51）常规移速 1.1 倍。按住右键消耗血条上方的红色能量，移速提高 30%，碰撞伤害翻倍。四层底座以原始转速 0.17 弧度/刻为基准，常态为 75%（0.1275 弧度/刻），加速时为 150%（0.255 弧度/刻）。松开或耗尽时恢复常态。原装填栏改为 Acceleration，最多 10 点，满能量持续 `1 + 0.25 × 点数` 秒，按每秒 25 刻取最接近的整刻。
+- 停止加速后立即按每秒 4% 的总能量恢复，耗尽也没有冷却，从空到满需要 25 秒。生命恢复加点不影响充能。耗尽后须松开再按才能再次加速。
+- Mega Smasher（ID 56）基础移速 1.1 倍，受击退 0.1 倍。换成该车型 15 秒后首次获得护盾，之后每 15 秒增加最大生命值的 `(8 + 3 × 生命恢复点数)%`，单次最多 38%。剩余护盾叠加，最多等于最大生命值。浅蓝条与 Spike 红条位置相同，伤害优先扣除护盾，超出部分扣生命值。
+- Cell（ID 64）左键放出首个子实体。按住左键或开启 E 时，所有子实体跟随鼠标，停火后自动追敌。单击右键可让尚能分裂的子实体提前分裂一级，长按不会重复触发。被击毁时仍会自动分裂，每个分支最多分裂两次，场上最多 4 个子实体。每次从本体发出的首个子实体以自身上限的 30% 生命值出生。主动分裂和被击毁后分裂产生的子实体均以各自的满血出生。Native 客户端在满血时也显示独立血条。
+- Native 客户端按 **N** 立即解除本车自动炮和无人机的锁定，暂停自动索敌，再按一次恢复。暂停时显示 `Auto Target: OFF (N)`，仍可使用原有手动控制、驱散和无人机生产功能。聊天和切换窗口时保留设置，阵亡或重新连接后恢复自动索敌。
+- 自动炮和无人机的索敌半径增加 10%。普通自动炮从 1700 提高到 1870。仅 Auto 3 和 Auto 5 额外提高 25% 至 2337.5，炮管长度从 55 增至 60.5，弹速系数改为 1.25。普通无人机从 900 提高到 990，Battleship 蜂群从 2000 提高到 2200，Tyrant 火箭无人机和 Cell 子实体的基础半径从 1250 提高到 1375，仍随本体等比例缩放。射界不变，优先锁定可见的敌方玩家。目标开启隐身时立即脱锁，渐隐期间和 Landmine 近距离显示轮廓时也无法自动锁定。无人机会根据目标速度和自身惯性预判拦截点，手动控制和驱散仍然优先。
 - Star 初始可收编 1 架三角形，每加 1 点生命恢复增加 1 个名额，最多 11 架。装填不再占用加点项。三角形弹药半径增大 10%，为原野生三角形的 55%，收编时在 0.32 秒内缩至该尺寸。弹药受到的击退为 0.5 倍，对外推力与普通三角形相同。左键展开后的轨道半径增大 10%，默认和右键收拢半径不变。
 - Auto Smasher 的两根炮管共用一个自动炮塔，始终平行转动并瞄准同一目标。两个炮口保留各自的伤害与开火间隔。
 - Falcon 的狙击主炮由右键控制，左键和 E 自动开火只控制尾炮。Native 客户端用 F 发射 Tyrant 的火箭无人机，普通无人机仍会自动补充。
+- Blaster（ID 70）单击右键可引爆自己当前在飞的全部主弹，按住右键不会自动引爆后续发射的主弹。主弹初速从普通子弹的 2 倍降至 1 倍，后续推进和寿命不变。爆炸时，10 枚分裂陷阱从爆心向外飞行的距离缩短 25%，由 `bullet.splitParams.rangeFactor` 控制。单枚陷阱的伤害和尺寸不变。
 - 所有陷阱尺寸增大 30%，包括 Blaster 的分裂陷阱。隐身、破隐和减速规则见 [README](README.md#landmine-and-stalker-cloaks)。
 - 本地试玩使用 `node client/test/serve-teams.mjs 18196`。带模型的开发服使用 `node bot/build.mjs --live` 生成 `bot/out/live-server.js`。两个入口共用 `bot/game/pack-server.mjs`，仅在沙盒允许选择扩展车型。
 
 ## Triassassin（2026-12-13 上海历史版本）
 
-- 本地设计的沙盒车型，ID 74，排在 Smasher 的沙盒升级列表最后（`[38, 50, 51, 56, 64, 74]`）；普通树、1v1、Spec 和 FFA 都不能选。本体是没有炮管和附件的圆，血量 72，移速系数 1，视野 0.9。加点上限：移速、体伤、血量、回血 10，装填 7，子弹三项 0。定义在 [`bot/game/tank-pack.cjs`](bot/game/tank-pack.cjs)，机制在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。
+- 本地设计的沙盒车型，ID 74，排在 Smasher 的沙盒升级列表最后（`[38, 50, 51, 56, 64, 74]`）；普通树、1v1、Spec 和 FFA 都不能选。本体是没有炮管和附件的圆，血量 72，移速系数 1，视野 0.9。加点上限：移速、体伤、血量、回血 10，装填 7，子弹三项 0。定义在 [`bot/game/SandboxTankDefinitions.json`](bot/game/SandboxTankDefinitions.json)，机制在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。
 - 本体或它的三角撞死三角形时，若已有三角少于 1 + 装填点数，就像 Necromancer 收方块那样把它收为己方三角；满了则正常击杀。三角在圆周上等距排开并旋转，数量变化时按当前角度重新排位，转动相位连续。
 - 半径：默认 2.2 × 本体尺寸 + 38.9（45 级约 209），按住左键 4.8 × 尺寸 + 38.9（约 411），按住右键 尺寸 + 48.9（约 126）；两键同按以右键为准。半径每 tick 向目标靠近 30%。转速 0.06 × 当前移速 rad/tick：45 级 0 点约 0.079，10 点约 0.155。
 - 三角属性取体伤、血量每点对本体效果的一半：血量 30 + 10 × 血量点，接触伤害 5 + 0.5 × 体伤点，伤害倍率与坦克本体相同（对坦克 ×6）。三角不和自己的实体碰撞，击杀归本体所有者；所有者死亡或换车时三角消失。
@@ -55,7 +89,7 @@
 
 ## 构建与回滚
 
-- 配置在 [`bot/game/tank-pack.cjs`](bot/game/tank-pack.cjs)，新弹种、炮塔和观战颜色在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。[`tools/build-live-tanks.mjs`](tools/build-live-tanks.mjs) 默认从原生产包 `07c294441e1815d6b9cfbe39b9c63d1f2af35e125bc98e896588e1af63277381` 重建上海合并包；工作区的普通构建缺线上 v5 接线，不能覆盖生产。更新毒伤预测时用 `node tools/build-live-tanks.mjs CURRENT_SHANGHAI_SERVER OUTPUT_SERVER --poison-only`，该模式核对已发布基线并保留当前车型规则。如需重装欧服同版，请用该服发布目录存档，不要误装上海合并包。
+- 新车型配置在 [`bot/game/SandboxTankDefinitions.json`](bot/game/SandboxTankDefinitions.json)，新弹种、炮塔和观战颜色在 [`bot/game/tank-mechanics.cjs`](bot/game/tank-mechanics.cjs)。[`tools/build-live-tanks.mjs`](tools/build-live-tanks.mjs) 默认从原生产包 `07c294441e1815d6b9cfbe39b9c63d1f2af35e125bc98e896588e1af63277381` 重建上海合并包；工作区的普通构建缺线上 v5 接线，不能覆盖生产。更新毒伤预测时用 `node tools/build-live-tanks.mjs CURRENT_SHANGHAI_SERVER OUTPUT_SERVER --poison-only`，该模式核对已发布基线并保留当前车型规则。如需重装欧服同版，请用该服发布目录存档，不要误装上海合并包。
 - 服务端重建：`node tools/build-live-tanks.mjs BASE_SERVER_JS OUTPUT_SERVER_JS`。首发只替换 `app/server.js`，两服空闲后使用同一产物。不更改 systemd、代理、模型文件或既有录像。
 - 发布目录 `/opt/diep-game/releases/live-tanks-5a86713aab41/` 内保留新包 `server.js` 和原包 `previous.js`。回滚只需在空服窗口核对哈希，将 `previous.js` 原子换回 `app/server.js` 并重启 `diep-game`，无需回滚模型。
 - 2026-12-06 北京时间 13:39:06（EU）/ 13:39:08（上海）上线。同一 SHA-256 `5a86713aab4175a5817c987408f0ce8b6a8fbfaa9ccb3edcf601291d3f45fcf8`，两服健康检查和 `/api/tanks`（72 项，含 18 辆新车）确认通过；默认模型哈希没变。以后若复用锁定旧 `server.js` 哈希的模型发布脚本，应核对并更新它的基线哈希，不要为了通过校验回退服务端。

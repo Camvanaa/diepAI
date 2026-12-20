@@ -171,7 +171,8 @@ interface PreviewPart {
 function appendAddonPreviewParts(
     addon: string | null | undefined,
     bodySize: number,
-    parts: PreviewPart[]
+    parts: PreviewPart[],
+    turretLength?: number
 ): void {
     if (!addon) return;
     const addGuard = (sides: number, scaleRatio: number, angle = 0) => {
@@ -298,7 +299,7 @@ function appendAddonPreviewParts(
             const count = addon === "auto2" ? 2 : addon === "auto3" ? 3 : addon === "auto5" ? 5 : 7;
             for (let i = 0; i < count; i++) {
                 const a = (i * PI2) / count;
-                addAutoTurret(Math.cos(a) * bodySize * 0.8, Math.sin(a) * bodySize * 0.8, a, false);
+                addAutoTurret(Math.cos(a) * bodySize * 0.8, Math.sin(a) * bodySize * 0.8, a, false, 25, turretLength);
             }
             break;
         }
@@ -387,7 +388,7 @@ function previewParts(tank: TankDef, bodyColorId: number): PreviewPart[] {
         });
     }
 
-    appendAddonPreviewParts(tank.postAddon, bodySize, parts);
+    appendAddonPreviewParts(tank.postAddon, bodySize, parts, tank.autoTurret?.size);
     return [...parts.filter(p => !p.above), {
         x: 0, y: 0, angle: 0, sides, size: bodySize, width: sides === 2 ? bodySize * (tank.widthRatio ?? 1) : 0,
         isTrapezoid: !!tank.flags?.displayAsTrapezoid, isStar: !!tank.flags?.displayAsStar, color: bodyColorId, above: false,

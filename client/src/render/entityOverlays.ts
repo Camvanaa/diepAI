@@ -12,6 +12,8 @@ interface OverlayConfig {
 
 const f32 = Math.fround;
 const POISON_HEALTH = "#ffe869";
+const ENERGY_COLOR = "#ff4747", SHIELD_COLOR = "#83dfff";
+const GAUGE = HealthFlags.spikeEnergy | HealthFlags.megaShield;
 
 const enum TextFlags {
     Transient = 1 << 0,
@@ -52,22 +54,24 @@ function remainingPoison(entity: ClientEntity): number {
 export class EntityOverlays {
     private readonly names: ClientEntity[] = [];
     private readonly health: ClientEntity[] = [];
+    private readonly warnings: ClientEntity[] = [];
     private readonly bounds = new EntityBounds();
 
     public constructor(private readonly palette: ColorPalette, private readonly text: TextCache, private readonly config: OverlayConfig) {}
 
     public beginFrame(): void {
-        this.names.length = this.health.length = 0;
+        this.names.length = this.health.length = this.warnings.length = 0;
     }
 
     /** Gather during the existing entity traversal, including child and renderFirst parts. */
     public include(e: ClientEntity): void {
         if (this.config.showNames && (e.mask & ComponentBit.Name) && !(e.nameFlags & NameFlags.hiddenName) && e.sides !== 2 && e.sides > 0) this.names.push(e);
         if (this.config.showHealthBars && (e.mask & ComponentBit.Health) && !(e.healthFlags & HealthFlags.hiddenHealthbar)) this.health.push(e);
+        if ((e.healthFlags & HealthFlags.landmineWarning) && e.health > 0) this.warnings.push(e);
     }
 
     public draw(target: EntityDrawTarget, width: number, height: number, state: WorldState, now: number, dtMs: number): void {
-        if (this.names.length === 0 && this.health.length === 0) return;
+        if (this.names.length === 0 && this.health.length === 0 && this.warnings.length === 0) return;
         const { ctx, originX, originY } = target;
         const scale = f32(target.scale);
         const self = state.camera?.playerKey ?? 0;
@@ -103,6 +107,20 @@ export class EntityOverlays {
             }
         }
 
+        // A warning belongs to the threatened player, even with names or HP turned off.
+        for (const e of this.warnings) {
+            const strength = ((e.healthFlags & HealthFlags.landmineWarning) >>> 12) / 255;
+            const alpha = strength * (e.key === self ? 1 : e.overlayOpacity);
+            if (alpha <= 0) continue;
+            const labels = e.key !== self && this.config.showNames && !(e.nameFlags & NameFlags.hiddenName);
+            const score = labels && !hideScores && e.evalScore(now) > 0;
+            const gap = labels && e.name ? (score ? 1.26 : .56) : score ? .35 : 0;
+            const r = Math.max(12 * base, Math.min(22 * base, e.renderSize * scale * .36));
+            const x = this.project(e.worldX, scale, originX);
+            const y = this.project(e.worldY - (1.5 + gap) * e.renderSize, scale, originY) - r - 4 * base;
+            this.drawLandmine(ctx, x, y, r, alpha);
+        }
+
         ctx.lineCap = "round";
         for (const e of this.health) {
             const hp = e.renderHealth;
@@ -111,18 +129,28 @@ export class EntityOverlays {
             // f807 compares floats. A full authoritative pair cannot start a new damage bar
             // if the two tracks briefly disagree; an existing bar still animates on healing.
             const damaged = poison > 0 || (hp > 0 && f32(hp) < f32(cap) && (e.health < e.maxHealth || e.healthBarAlpha > 0));
-            if (!damaged && e.healthBarAlpha === 0) continue;
-            e.healthBarAlpha = f32(damaged ? Math.min(1, e.healthBarAlpha + dtMs / 50) : Math.max(0, e.healthBarAlpha - dtMs / 300));
+            const gauge = e.healthFlags & GAUGE;
+            const showBar = damaged || (e.health > 0 && !!(e.healthFlags & (HealthFlags.alwaysShowHealthbar | GAUGE)));
+            if (!showBar && e.healthBarAlpha === 0) continue;
+            e.healthBarAlpha = f32(showBar ? Math.min(1, e.healthBarAlpha + dtMs / 50) : Math.max(0, e.healthBarAlpha - dtMs / 300));
             const alpha = f32(e.healthBarAlpha * (e.key === self ? 1 : e.overlayOpacity));
             if (alpha < .01) continue;
 
             const half = e.sides > 0 ? e.renderSize : 50;
-            const dy = e.sides === 2 ? e.renderWidth + 25 : e.sides > 0 ? half + 35 : 75;
+            // Leave room below Spike's rotating tips and align both gauges identically.
+            const dy = gauge ? half * 1.3 + 35 : e.sides === 2 ? e.renderWidth + 25 : e.sides > 0 ? half + 35 : 75;
             const left = e.worldX - half;
             const y = f32(e.worldY + dy);
             const sy = this.project(y, scale, originY);
             const x0 = this.project(left, scale, originX);
             ctx.globalAlpha = alpha;
+            if (gauge && e.health > 0) {
+                const fill = ((e.healthFlags & HealthFlags.gaugeFill) >>> 4) / 255;
+                const barY = sy - 18 * scale;
+                const color = gauge === HealthFlags.spikeEnergy ? ENERGY_COLOR : SHIELD_COLOR;
+                segment(ctx, this.palette.healthBarBg, 12 * scale, x0, this.project(e.worldX + half, scale, originX), barY);
+                if (fill > 0) segment(ctx, color, 7 * scale, x0, this.project(left + half * 2 * fill, scale, originX), barY);
+            }
             segment(ctx, this.palette.healthBarBg, 16 * scale, x0, this.project(e.worldX + half, scale, originX), sy);
             if (hp > 0 && cap > 0) {
                 const ratio = Math.min(1, f32(hp / cap));
@@ -154,6 +182,25 @@ export class EntityOverlays {
             }
         }
         ctx.globalAlpha = 1;
+    }
+
+    private drawLandmine(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, alpha: number): void {
+        // Overlap two hexagonal guards around a small red tank body.
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = this.palette.get(ColorId.Border).fill;
+        ctx.beginPath();
+        for (let i = 0; i < 12; i++) {
+            const a = ((i % 6) * 2 + (i >= 6 ? 1 : 0)) * Math.PI / 6;
+            const px = x + r * Math.cos(a), py = y + r * Math.sin(a);
+            if (i % 6 === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+            if (i % 6 === 5) ctx.closePath();
+        }
+        ctx.fill();
+        ctx.fillStyle = this.palette.get(ColorId.EnemyTank).fill;
+        ctx.beginPath();
+        ctx.arc(x, y, r * .63, 0, Math.PI * 2);
+        ctx.fill();
     }
 
     private project(pos: number, scale: number, origin: number): number {

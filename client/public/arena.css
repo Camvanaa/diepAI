@@ -412,8 +412,9 @@ html[data-ui="arena"] #arena-hud a#source-link.ai[hidden] { display: none; }
     transform: translate(-50%, 1.5em);
 }
 #arena-hud .ah-player.is-on { transform: translate(-50%, 0); }
-#arena-hud .ah-badges { display: flex; gap: .4em; margin-bottom: .2em; }
+#arena-hud .ah-badges { display: flex; flex-wrap: wrap; justify-content: center; max-width: 100%; gap: .4em; margin-bottom: .2em; }
 #arena-hud .ah-badge {
+    white-space: nowrap;
     padding: .2em .5em;
     border: .14em solid #cfbc55;
     border-radius: .3em;

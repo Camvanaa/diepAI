@@ -1,5 +1,7 @@
 import makeLiveTankTable from "./tank-pack.cjs";
+import sandboxTanks from "./SandboxTankDefinitions.json" with { type: "json" };
 import installTankMechanics from "./tank-mechanics.cjs";
+import installSmasherSkills from "./smasher-skills.cjs";
 
 export const mechanics = `var liveTankMechanics = (${installTankMechanics.toString()})({
   Addon, AddonById, AI, AutoTurret, AutoTurretMiniDefinition, Barrel, Bullet, ClientCamera,
@@ -17,9 +19,33 @@ export function patchDamageIndicator(replace) {
 // Use the engine's spatial query, team checks, cloak visibility and firing arcs.
 // Only automatic weapons should change targets when a player enters their range.
 function patchWeaponTargeting(replace) {
-    replace("  findTarget(tick) {", `  findTarget(tick) {
-    const weapon = this.owner instanceof AutoTurret || this.owner instanceof Drone;
+    // Configure the ring without modifying the mini turret shared with other addons.
+    replace("      const base = new AutoTurret(rotator, AutoTurretMiniDefinition);",
+        `      const tuning = this.owner.definition?.autoTurret;
+      const base = new AutoTurret(rotator, tuning ? {
+        ...AutoTurretMiniDefinition,
+        size: tuning.size,
+        bullet: { ...AutoTurretMiniDefinition.bullet, speed: tuning.speed }
+      } : AutoTurretMiniDefinition);
+      if (tuning) base.ai.effectiveRange *= tuning.rangeFactor;`);
+    // Subclasses assign their own ranges after AI construction. Apply the bonus once
+    // so spatial queries, drone leash checks and existing locks all use the same radius.
+    replace("    this.viewRange = 1700;", `    this.isWeapon = owner instanceof AutoTurret || owner instanceof Drone;
+    this.viewRange = 1700;`);
+    replace("  findTarget(tick) {", `  set viewRange(base) {
+    this.effectiveRange = this.isWeapon ? base * 11 / 10 : base;
+  }
+  get viewRange() { return this.effectiveRange; }
+  findTarget(tick) {
+    const weapon = this.isWeapon;
+    if (weapon && liveTankMechanics.suspendTargeting(this)) return null;
     if (weapon && this.target && !liveTankMechanics.canTrack(this, this.target)) this.target = null;`);
+    // Weapons act before the AI scan. Cancel any pending automatic shot or turn
+    // before the weapon can use last tick's aim, leaving manual commands intact.
+    for (const start of ["this.ai.aimSpeed = this.turret.bulletAccel;", "const usingAI = !this.canControlDrones || this.tank.inputs.deleted"]) {
+        replace(start, `if (this.ai.target) liveTankMechanics.suspendTargeting(this.ai);
+    ${start}`);
+    }
     replace("    if (Entity.exists(this.target)) {",
         "    if (Entity.exists(this.target) && (!weapon || liveTankMechanics.isPlayer(this.target))) {");
     replace("    let closestDistSq = this.viewRange ** 2;", `    let closestDistSq = this.viewRange ** 2;
@@ -36,6 +62,25 @@ function patchWeaponTargeting(replace) {
       else this.aimAtTarget();`);
 }
 
+function patchSmasherSkills(replace) {
+    replace("    this.definition = tank;", "    this.definition = tank;\n    smasherSkills.setClass(this);");
+    const stats = "    for (const barrel of this.barrels) barrel.calculateStatData();";
+    replace(stats, `    this.smasherSkill?.stats(this);\n${stats}`);
+    const collisions = "    this.collisionManager.forEachCollisionPair(this.handleCollision);";
+    replace(collisions, `    smasherSkills.beforeCollisions(this, tick);\n${collisions}`);
+    const cameras = "    for (let i = 0; i < this.cameras.length; ++i) {";
+    replace(cameras, `    smasherSkills.warnings(this);\n${cameras}`);
+
+    // The engine caps both sides of an impact at the first lethal hit. Include
+    // shield HP in that cap, then absorb damage once on the common damage path.
+    for (const [entity, damage] of [["entity1", "dF2"], ["entity2", "dF1"]]) {
+        replace(`${entity}.healthData.values.health / ${damage}`,
+            `liveTankMechanics.effectiveHealth(${entity}) / ${damage}`);
+    }
+    replace("    this.healthData.health -= amount;", `    if (amount > 0 && this.smasherSkill?.shield > 0) amount = this.smasherSkill.absorb(this, amount);
+    this.healthData.health -= amount;`);
+}
+
 // Share the release pack with the model-free server. Keep the training table unchanged.
 export function packServer(source, { bots = true, legacy = false } = {}) {
     function replace(needle, replacement, count = 1) {
@@ -44,8 +89,11 @@ export function packServer(source, { bots = true, legacy = false } = {}) {
     }
     // Keep one catalog for /api/tanks and the wire tank count, but assign tanks
     // from the room-specific tables. In particular, DuelArena inherits SandboxArena.
+    // Embed the definitions so the standalone server needs no external JSON files.
+    const definitions = JSON.stringify(sandboxTanks, null, 4);
+    const tables = `(${makeLiveTankTable.toString()})(TankDefinitions_default, ${definitions})`;
     replace("var TankDefinitions = TankDefinitions_default;",
-        `var { catalog: TankDefinitions, standard: StandardTankDefinitions, sandbox: SandboxTankDefinitions } = (${makeLiveTankTable.toString()})(TankDefinitions_default);
+        `var { catalog: TankDefinitions, standard: StandardTankDefinitions, sandbox: SandboxTankDefinitions } = ${tables};
 function tankDefinitionsForMode(gamemode) {
   return gamemode === "sandbox" ? SandboxTankDefinitions : StandardTankDefinitions;
 }`);
@@ -81,15 +129,26 @@ function tankDefinitionsForMode(gamemode) {
         "  for (const t of StandardTankDefinitions) if (t) byId2.set(t.id, t.upgrades);");
 
     const encodedTank = "var TANK_XOR = magicNum % TankCount;";
-    replace(encodedTank, `${encodedTank}\n${mechanics}`);
+    const skills = `var smasherSkills = (${installSmasherSkills.toString()})({ Entity, TankBody, tps });`;
+    replace(encodedTank, `${encodedTank}\n${mechanics}\n${skills}`);
     patchDamageIndicator(replace);
     patchWeaponTargeting(replace);
+    patchSmasherSkills(replace);
+
+    // By default the engine uses absorption for outgoing push as well.
+    replace("* bulletDefinition.damage * bulletDefinition.absorbtionFactor;",
+        "* bulletDefinition.damage * (bulletDefinition.pushScale ?? bulletDefinition.absorbtionFactor);");
 
     const shoot = '    switch (this.definition.bullet.type) {\n      case "skimmer":';
     replace(shoot, `    switch (this.definition.bullet.type) {
       case "rocketdrone":
-      case "contaminator":
         projectile = new liveTankMechanics.ArmedDrone(this, this.tank, tankDefinition, angle);
+        break;
+      case "contaminator":
+        projectile = new liveTankMechanics.PlagueCarrier(this, this.tank, tankDefinition, angle);
+        break;
+      case "poisondrone":
+        projectile = new liveTankMechanics.PoisonDrone(this, this.tank, angle);
         break;
       case "split":
         projectile = new liveTankMechanics.SplittingCell(this, this.tank, tankDefinition, angle);
@@ -109,6 +168,12 @@ function tankDefinitionsForMode(gamemode) {
           : new Flame(this, this.tank, tankDefinition, angle);`);
     replace('this.barrelEntity.definition.bullet.type === "minion";', `this.barrelEntity.definition.bullet.type === "minion" ||
       this.barrelEntity.definition.bullet.type === "contaminator";`);
+    // Plaguebringer and Cell reserve right click for deployment and division.
+    // Ignore it for both the manual/AI decision and the steering direction.
+    replace("this.tank.inputs.deleted || !this.tank.inputs.attemptingShot() && !this.tank.inputs.attemptingRepel();",
+        "this.tank.inputs.deleted || !this.tank.inputs.attemptingShot() && (this.canRepel === false || !this.tank.inputs.attemptingRepel());");
+    replace("if (this.canControlDrones && inputs.attemptingRepel()) {",
+        "if (this.canRepel !== false && this.canControlDrones && inputs.attemptingRepel()) {");
     // Rocket drones are manual, regular drones still auto-replenish. Key E only sets left click.
     replace("this.attemptingShot = this.tank.inputs.attemptingShot();",
         "this.attemptingShot = this.definition.fireInput ? !!(this.tank.inputs.flags & this.definition.fireInput) : this.tank.inputs.attemptingShot();");
@@ -117,8 +182,16 @@ function tankDefinitionsForMode(gamemode) {
         "this.inputs.attemptingShot() || this.barrels.some(b => b.definition.fireInput && b.attemptingShot) || this.inputs.movement.magnitude > 0");
     replace("this.definition.flags.zoomAbility && this.inputs.flags & 128 /* rightclick */",
         "this.definition.flags.zoomAbility && liveTankMechanics.zoomActive(this)");
-    // Retain a brief F tap across coalesced input packets, like left and right click.
-    replace("this.inputs.cachedFlags |= flags & 3553;", "this.inputs.cachedFlags |= flags & (3553 | 4096);");
+    // Retain a brief F tap like a mouse click. N sends a persistent switch, so
+    // use the last packet's setting even when several arrive during one tick.
+    replace("this.inputs.cachedFlags |= flags & 3553;", `this.inputs.cachedFlags |= flags & (3553 | 4096);
+          this.inputs.cachedTargeting = flags & liveTankMechanics.DISABLE_AUTO_TARGET;`);
+    replace("const flags = this.inputs.flags = r.vu() | this.inputs.cachedFlags;", `let buttons = r.vu() | this.inputs.cachedFlags;
+        if (this.inputs.cachedTargeting != null) {
+          buttons = (buttons & ~liveTankMechanics.DISABLE_AUTO_TARGET) | this.inputs.cachedTargeting;
+          this.inputs.cachedTargeting = null;
+        }
+        const flags = this.inputs.flags = buttons;`);
     if (legacy) {
         // The pinned engine predates the common Trap constructor change.
         const spawn = "this.baseSpeed = barrel.bulletAccel / 2 + 30 - Math.random() * barrel.definition.bullet.scatterRate;";

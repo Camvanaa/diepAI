@@ -171,6 +171,77 @@ test('tweened world counters do not add one bitmap to the LRU per frame', (t) =>
     assert.equal(surfaces, initialSurfaces + 1, 'one scratch canvas for both dynamic scores and HP');
 });
 
+test('full-health Cell offspring retain their own bars while ordinary full-health units stay hidden', () => {
+    const state = new WorldState();
+    const renderer = new WorldRenderer(new ColorPalette(), new TextCache());
+    renderer.config.showGrid = false;
+    for (const [i, healthFlags] of [0, 2, 2].entries()) {
+        const cell = state.acquireEntity(key(i + 1), (1 << 3) | (1 << 4) | (1 << 10) | (1 << 11), 1, 100);
+        Object.assign(cell, { x: i * 120, sides: 1, size: 36, health: 46.8, maxHealth: 46.8, healthFlags });
+        cell.initInterp(100);
+    }
+    const draws = [];
+    renderer.render(traceContext(draws), state, 960, 540, 1, 160, 0.05);
+    const bars = draws.filter(([kind]) => kind === 'health');
+    assert.deepEqual(bars.map(bar => bar[1]), ['555555', '85e37d', '555555', '85e37d']);
+    for (const i of [0, 2]) assert.deepEqual(bars[i].slice(4, 8), bars[i + 1].slice(4, 8));
+});
+
+test('Spike and Mega Smasher gauges align above HP, reflect remaining charge and clear after switching', () => {
+    const state = new WorldState(), draws = [];
+    const renderer = new WorldRenderer(new ColorPalette(), new TextCache());
+    renderer.config.showGrid = false;
+    const tank = state.acquireEntity(key(3), (1 << 3) | (1 << 4) | (1 << 10) | (1 << 11), 1, 100);
+    Object.assign(tank, { sides: 1, size: 75, health: 100, maxHealth: 100 });
+    tank.initInterp(100);
+    const draw = (flags, now) => {
+        tank.healthFlags = flags;
+        draws.length = 0;
+        renderer.render(traceContext(draws), state, 960, 540, 2, now, .05);
+        return draws.filter(([kind]) => kind === 'health');
+    };
+    const energy = draw(4 | (255 << 4), 160);
+    const shield = draw(8 | (85 << 4), 210);
+    assert.deepEqual(energy.map(row => row[1]), ['555555', 'ff4747', '555555', '85e37d']);
+    assert.deepEqual(shield.map(row => row[1]), ['555555', '83dfff', '555555', '85e37d']);
+    assert.deepEqual(energy[0], shield[0]);
+    assert.deepEqual(energy[0].slice(4, 8), energy[1].slice(4, 8));
+    assert.ok(energy[0][5] + energy[0][2] / 2 < energy[2][5] - energy[2][2] / 2);
+    assert.ok(Math.abs((shield[1][6] - shield[1][4]) / (shield[0][6] - shield[0][4]) - 1 / 3) < .001);
+    assert.deepEqual(draw(4, 260).map(row => row[1]), ['555555', '555555', '85e37d']);
+    assert.ok(draw(0, 310).every(row => row[1] !== 'ff4747' && row[1] !== '83dfff'));
+});
+
+test('miniature Landmine warning stays above the threatened player and fades independently of names and HP', () => {
+    const state = new WorldState(), renderer = new WorldRenderer(new ColorPalette(), new TextCache());
+    renderer.config.showGrid = renderer.config.showNames = renderer.config.showHealthBars = false;
+    const camera = state.acquireEntity(key(1), 1 << 9, 1, 100);
+    const tank = state.acquireEntity(key(2), (1 << 3) | (1 << 4) | (1 << 10) | (1 << 11), 1, 100);
+    Object.assign(tank, { sides: 1, size: 60, health: 100, maxHealth: 100, color: 2 });
+    tank.initInterp(100);
+    const ctx = traceContext([]), circles = [];
+    let arc;
+    ctx.arc = (x, y, radius) => { arc = { x, y, radius }; };
+    ctx.fill = () => {
+        if (ctx.fillStyle === '#f14e54' && arc) circles.push({ ...arc, alpha: ctx.globalAlpha });
+        arc = null;
+    };
+    function draw(strength, now) {
+        tank.healthFlags = (strength << 12) | 4 | (130 << 4);
+        circles.length = 0;
+        renderer.render(ctx, state, 960, 540, 1, now, .05);
+        return circles[0];
+    }
+    camera.playerKey = tank.key;
+    const near = draw(220, 160);
+    assert.equal(near.x, 480);
+    assert.ok(near.y + near.radius < 270);
+    camera.playerKey = 0;
+    const far = draw(50, 210);
+    assert.ok(far.alpha > 0 && far.alpha < near.alpha);
+    assert.equal(draw(0, 260), undefined);
+});
+
 test('rapid full-health upgrades never paint a health bar; real damage still appears and fades', () => {
     const state = new WorldState();
     const renderer = new WorldRenderer(new ColorPalette(), new TextCache());

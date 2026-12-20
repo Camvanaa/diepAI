@@ -28,6 +28,7 @@ const CONTROLS: readonly (string | [string[], string])[] = [
     [["Right click", "Shift"], "Secondary action"],
     [["E"], "Auto fire"],
     [["C"], "Auto spin"],
+    [["N"], "Toggle turret and drone targeting"],
     "Upgrades",
     [["1", "…", "8"], "Upgrade a stat"],
     [["U", "+", "1–8"], "Queue stat points"],

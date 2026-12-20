@@ -76,9 +76,17 @@ async function checkRoom(mode, xor) {
         command("bot_me", "sniper");
         await expectTank(6, "old bot_me");
         assert.equal(state.camera.level, 45);
+        for (const id of [71, 73]) await keepTank(6, () => upgrade(id), `Sniper cannot directly upgrade to ${id}`);
+        upgrade(15);
+        await expectTank(15, "Sniper → Assassin");
         if (mode === "sandbox") {
+            upgrade(71);
+            await expectTank(71, "Assassin → Viper");
+            assert.equal(state.camera.statNames[2], "Poison Concentration");
+            command("bot_me", "assassin");
+            await expectTank(15, "return to Assassin");
             upgrade(73);
-            await expectTank(73, "Sniper → Glacier through the upgrade tree");
+            await expectTank(73, "Assassin → Glacier");
             command("bot_me", "cell");
             await expectTank(64, "new bot_me");
             command("game_set_tank", "Pounder");
@@ -90,10 +98,10 @@ async function checkRoom(mode, xor) {
             upgrade(74);
             await expectTank(74, "Smasher → Star through the upgrade tree");
         } else {
-            await keepTank(6, () => upgrade(73), "Glacier upgrade");
-            await keepTank(6, () => command("bot_me", "glacier"), "bot_me Glacier");
-            await keepTank(6, () => command("game_set_tank", "Pounder"), "game_set_tank Pounder");
-            await keepTank(6, () => command("bot_me", "star"), "bot_me Star");
+            for (const id of [71, 73]) await keepTank(15, () => upgrade(id), `Assassin cannot upgrade to ${id} outside Sandbox`);
+            await keepTank(15, () => command("bot_me", "glacier"), "bot_me Glacier");
+            await keepTank(15, () => command("game_set_tank", "Pounder"), "game_set_tank Pounder");
+            await keepTank(15, () => command("bot_me", "star"), "bot_me Star");
             command("bot_me", "smasher");
             await expectTank(36, "Smasher");
             await keepTank(36, () => upgrade(74), "Star upgrade");

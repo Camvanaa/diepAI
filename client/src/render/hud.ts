@@ -1147,6 +1147,7 @@ export class HudRenderer {
         const badges: string[] = [];
         if (this.input.autoFire) badges.push("Auto Fire: ON (E)");
         if (this.input.autoSpin) badges.push("Auto Spin: ON (C)");
+        if (this.input.autoTargetDisabled) badges.push("Auto Target: OFF (N)");
         if (badges.length === 0) return;
 
         const u = this.renderer.uiScale;

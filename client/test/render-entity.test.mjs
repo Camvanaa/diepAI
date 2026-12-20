@@ -296,6 +296,50 @@ test('a lost tank clears local auto-fire and auto-spin before the next input sen
     assert.equal(input.step(1 / 60, 0).flags & 1, 0);
 });
 
+test('N toggles targeting once per press, persists through chat and blur, and resets on death or reconnect', t => {
+    const events = {};
+    const surface = { addEventListener(name, handler) { events[name] = handler; } };
+    for (const [key, value] of Object.entries({ window: surface, document: surface, HTMLButtonElement: class {}, HTMLAnchorElement: class {} })) {
+        const old = Object.getOwnPropertyDescriptor(globalThis, key);
+        Object.defineProperty(globalThis, key, { configurable: true, value });
+        t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else delete globalThis[key]; });
+    }
+    const state = new WorldState(), sent = [], disabled = 1 << 13;
+    const cam = state.acquireEntity(65537, 1 << 9, 1, 100);
+    cam.playerKey = state.acquireEntity(65538, 1 << 10, 1, 100).key;
+    state.accepted = true;
+    let chat = false;
+    const input = new InputController(surface, { state, isOpen: () => true, sendInput: flags => sent.push(flags) },
+        () => {}, { isTyping: () => false, isChatOpen: () => chat }, false);
+    input.bindEvents();
+    const press = () => {
+        events.keydown({ code: 'KeyN', repeat: false });
+        events.keydown({ code: 'KeyN', repeat: true });
+        events.keyup({ code: 'KeyN' });
+    };
+    assert.equal(input.computeFlags(), 0);
+    press();
+    assert.deepEqual(sent, [disabled]);
+    input.autoFire = true;
+    assert.equal(input.computeFlags(), disabled | 1);
+    chat = true;
+    press();
+    assert.equal(input.computeFlags(), disabled);
+    chat = false;
+    events.blur();
+    assert.equal(input.computeFlags(), disabled | 1);
+    events.focus();
+    press();
+    assert.equal(sent.at(-1), 1);
+    press();
+    input.resetHeld(true);
+    assert.equal(input.computeFlags(), 0);
+    press();
+    state.deleteEntity(cam.playerKey);
+    assert.equal(input.computeFlags(), 0);
+    assert.equal(input.autoTargetDisabled, false);
+});
+
 test('physical input resets retain C/E and server replies advance spin without any rendered frames', (t) => {
     let now = 1000;
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'performance');

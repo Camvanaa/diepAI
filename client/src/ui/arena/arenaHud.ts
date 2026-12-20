@@ -506,10 +506,11 @@ export class ArenaHud {
         this.lastLevel = cam.level;
 
         const fire = !!this.input?.autoFire, spin = !!this.input?.autoSpin;
-        const key = `${+fire}${+spin}`;
+        const noTarget = !!this.input?.autoTargetDisabled;
+        const key = `${+fire}${+spin}${+noTarget}`;
         if (this.badges.dataset.key !== key) {
             this.badges.dataset.key = key;
-            this.badges.replaceChildren(...[fire && "Auto Fire: ON (E)", spin && "Auto Spin: ON (C)"]
+            this.badges.replaceChildren(...[fire && "Auto Fire: ON (E)", spin && "Auto Spin: ON (C)", noTarget && "Auto Target: OFF (N)"]
                 .filter((t): t is string => !!t).map(t => el("span", "ah-badge ol", {}, [t])));
         }
     }

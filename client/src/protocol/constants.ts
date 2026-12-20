@@ -61,6 +61,7 @@ export const enum InputFlags {
     switchtank = 1 << 10,
     adblock = 1 << 11,
     specialAction = 1 << 12,
+    disableAutoTarget = 1 << 13,
 }
 
 export const enum ComponentBit {
@@ -132,6 +133,12 @@ export const enum BarrelFlags {
 
 export const enum HealthFlags {
     hiddenHealthbar = 1 << 0,
+    alwaysShowHealthbar = 1 << 1,
+    // Shared with bot/game/smasher-skills.cjs. Each intensity is one byte.
+    spikeEnergy = 1 << 2,
+    megaShield = 1 << 3,
+    gaugeFill = 0xff << 4,
+    landmineWarning = 0xff << 12,
 }
 
 export const enum NameFlags {
@@ -231,6 +238,7 @@ export interface TankDef {
     };
     preAddon: string | null;
     postAddon: string | null;
+    autoTurret?: { size: number; speed: number; rangeFactor: number };
     sides: number;
     widthRatio?: number;
     borderWidth?: number;
