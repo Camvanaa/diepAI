@@ -34,6 +34,7 @@ export class InputController {
 
     public autoFire = false;
     public autoSpin = false;
+    public autoTargetDisabled = false;
     public autoSpinAngle = 0;
 
     public holdUpgradePreview = false; // U key held
@@ -109,13 +110,13 @@ export class InputController {
         this.holdUpgradePreview = this.holdMaxStat = false;
     }
 
-    /** Losing focus releases physical input; only a new connection also resets C/E. */
+    /** Losing focus releases physical input. A new connection also resets C/E/N. */
     public resetHeld(clearToggles = false): void {
         this.clearKeys();
         this.devices.reset();
         this.updateDevices();
         if (clearToggles) {
-            this.autoFire = this.autoSpin = false;
+            this.autoFire = this.autoSpin = this.autoTargetDisabled = false;
             this.autoSpinAngle = 0;
             this.autoSpinOffset = undefined;
         }
@@ -254,6 +255,9 @@ export class InputController {
             if (!e.repeat) {
                 if (e.code === "KeyE") {
                     this.autoFire = !this.autoFire;
+                } else if (e.code === "KeyN" && this.net.state.isAlive()) {
+                    this.autoTargetDisabled = !this.autoTargetDisabled;
+                    this.sendImmediate(performance.now());
                 } else if (e.code === "KeyC") {
                     this.autoSpin = !this.autoSpin;
                     if (this.autoSpin) {
@@ -370,16 +374,17 @@ export class InputController {
 
     public computeFlags(): number {
         // f982 clears these local toggles as soon as there is no controlled tank.
-        if ((this.autoFire || this.autoSpin) && !this.net.state.isAlive()) {
-            this.autoFire = this.autoSpin = false;
+        if ((this.autoFire || this.autoSpin || this.autoTargetDisabled) && !this.net.state.isAlive()) {
+            this.autoFire = this.autoSpin = this.autoTargetDisabled = false;
             this.autoSpinAngle = 0;
             this.autoSpinOffset = undefined;
         }
-        if (this.overlayOpen || this.devices.navigating) return 0;
+        // Opening chat or switching tabs must never re-enable automatic attacks.
+        let flags = this.autoTargetDisabled ? InputFlags.disableAutoTarget : 0;
+        if (this.overlayOpen || this.devices.navigating) return flags;
         if (this.blurred || (typeof document !== "undefined" && document.hidden)) {
-            return this.autoFire ? InputFlags.leftclick : 0;
+            return flags | (this.autoFire ? InputFlags.leftclick : 0);
         }
-        let flags = 0;
         const k = this.keys;
         if (k.has("KeyW") || k.has("ArrowUp")) flags |= InputFlags.up;
         if (k.has("KeyS") || k.has("ArrowDown")) flags |= InputFlags.down;

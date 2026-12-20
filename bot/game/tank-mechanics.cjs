@@ -5,6 +5,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     const TANK = 2, ENEMY = 15, POISON = 7, FROST = 19, POISON_GLOW = 20;
     const VISIBLE = 1, DRAW_FIRST = 8, STAR = 16, NO_DAMAGE_FLASH = 128, TRAPEZOID = 1;
     const LEFT_CLICK = 1, DAMAGE = 2, PENETRATION = 3;
+    const DISABLE_AUTO_TARGET = 1 << 13; // Native InputFlags.disableAutoTarget (N)
     const HIDDEN_HEALTHBAR = 1, ALWAYS_SHOW_HEALTHBAR = 2; // HealthFlags in the Native client.
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
@@ -406,6 +407,20 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     const isPlayer = entity => TankBody.isTank(entity) && !entity.ai &&
         entity.cameraEntity.cameraData.values.player === entity;
     const isLiveTarget = entity => entity.healthData && alive(entity) && entity.styleData.values.opacity > 0;
+    function suspendTargeting(ai) {
+        // Rotating mounts share their root's inputs. A drone can launch other drones.
+        let tank = ai.owner.rootParent;
+        while (tank instanceof Drone) tank = tank.tank;
+        if (!(tank.inputs?.flags & DISABLE_AUTO_TARGET)) return false;
+        if (ai.target) {
+            ai.target = null;
+            ai.state = 0; // AIState.idle
+            ai.inputs.flags = 0;
+            ai.inputs.movement.set({ x: 0, y: 0 });
+        }
+        return true;
+    }
+
     function canTrack(ai, entity) {
         if (!isLiveTarget(entity) || !entity.isPhysical || !entity.physicsData.values.sides ||
             entity.relationsData.values.team === ai.owner.relationsData.values.team) return false;
@@ -814,5 +829,5 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     }
 
     return { ArmedDrone, PlagueCarrier, PoisonDrone, SplittingCell, StatusRound, TrapRocket, BurningFlame, statusCollision, packetColor, zoomActive,
-        isPlayer, isLiveTarget, canTrack, aimDrone };
+        isPlayer, isLiveTarget, canTrack, aimDrone, DISABLE_AUTO_TARGET, suspendTargeting };
 };

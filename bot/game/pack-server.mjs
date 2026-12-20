@@ -18,9 +18,24 @@ export function patchDamageIndicator(replace) {
 // Use the engine's spatial query, team checks, cloak visibility and firing arcs.
 // Only automatic weapons should change targets when a player enters their range.
 function patchWeaponTargeting(replace) {
-    replace("  findTarget(tick) {", `  findTarget(tick) {
-    const weapon = this.owner instanceof AutoTurret || this.owner instanceof Drone;
+    // Subclasses assign their own ranges after AI construction. Apply the bonus once
+    // so spatial queries, drone leash checks and existing locks all use the same radius.
+    replace("    this.viewRange = 1700;", `    this.isWeapon = owner instanceof AutoTurret || owner instanceof Drone;
+    this.viewRange = 1700;`);
+    replace("  findTarget(tick) {", `  set viewRange(base) {
+    this.effectiveRange = this.isWeapon ? base * 11 / 10 : base;
+  }
+  get viewRange() { return this.effectiveRange; }
+  findTarget(tick) {
+    const weapon = this.isWeapon;
+    if (weapon && liveTankMechanics.suspendTargeting(this)) return null;
     if (weapon && this.target && !liveTankMechanics.canTrack(this, this.target)) this.target = null;`);
+    // Weapons act before the AI scan. Cancel any pending automatic shot or turn
+    // before the weapon can use last tick's aim, leaving manual commands intact.
+    for (const start of ["this.ai.aimSpeed = this.turret.bulletAccel;", "const usingAI = !this.canControlDrones || this.tank.inputs.deleted"]) {
+        replace(start, `if (this.ai.target) liveTankMechanics.suspendTargeting(this.ai);
+    ${start}`);
+    }
     replace("    if (Entity.exists(this.target)) {",
         "    if (Entity.exists(this.target) && (!weapon || liveTankMechanics.isPlayer(this.target))) {");
     replace("    let closestDistSq = this.viewRange ** 2;", `    let closestDistSq = this.viewRange ** 2;
@@ -132,8 +147,16 @@ function tankDefinitionsForMode(gamemode) {
         "this.inputs.attemptingShot() || this.barrels.some(b => b.definition.fireInput && b.attemptingShot) || this.inputs.movement.magnitude > 0");
     replace("this.definition.flags.zoomAbility && this.inputs.flags & 128 /* rightclick */",
         "this.definition.flags.zoomAbility && liveTankMechanics.zoomActive(this)");
-    // Retain a brief F tap across coalesced input packets, like left and right click.
-    replace("this.inputs.cachedFlags |= flags & 3553;", "this.inputs.cachedFlags |= flags & (3553 | 4096);");
+    // Retain a brief F tap like a mouse click. N sends a persistent switch, so
+    // use the last packet's setting even when several arrive during one tick.
+    replace("this.inputs.cachedFlags |= flags & 3553;", `this.inputs.cachedFlags |= flags & (3553 | 4096);
+          this.inputs.cachedTargeting = flags & liveTankMechanics.DISABLE_AUTO_TARGET;`);
+    replace("const flags = this.inputs.flags = r.vu() | this.inputs.cachedFlags;", `let buttons = r.vu() | this.inputs.cachedFlags;
+        if (this.inputs.cachedTargeting != null) {
+          buttons = (buttons & ~liveTankMechanics.DISABLE_AUTO_TARGET) | this.inputs.cachedTargeting;
+          this.inputs.cachedTargeting = null;
+        }
+        const flags = this.inputs.flags = buttons;`);
     if (legacy) {
         // The pinned engine predates the common Trap constructor change.
         const spawn = "this.baseSpeed = barrel.bulletAccel / 2 + 30 - Math.random() * barrel.definition.bullet.scatterRate;";

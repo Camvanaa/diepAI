@@ -61,6 +61,7 @@ export const enum InputFlags {
     switchtank = 1 << 10,
     adblock = 1 << 11,
     specialAction = 1 << 12,
+    disableAutoTarget = 1 << 13,
 }
 
 export const enum ComponentBit {

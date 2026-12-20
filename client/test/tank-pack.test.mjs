@@ -35,7 +35,7 @@ const mod = { exports: {} };
 new Function("module", "require", "__dirname", packServer(bundle.text, { bots: false }))(
     mod, createRequire(import.meta.url), fileURLToPath(new URL("../../diepcustom/", import.meta.url)));
 const { Game, Sandbox, Camera, Tank, Bullet, Trap, Triangle, TeamEntity, Inputs, tanks } = mod.exports;
-const PRIMARY = 1, RIGHT = 1 << 7, F = 1 << 12;
+const PRIMARY = 1, RIGHT = 1 << 7, F = 1 << 12, NO_AUTO_TARGET = 1 << 13;
 
 test("the packed catalog matches the definitions and keeps Sandbox upgrades out of the base tree", () => {
     const base = structuredClone(baseTanks);
@@ -817,9 +817,9 @@ test("Cell still splits on death, shares one slot and clears on tank change", ()
     assert.equal(fired().length, 0);
 });
 
-function targetingFixture(id) {
+function targetingFixture(id, flags = 0) {
     const { game, tank, run, fired } = spawn(id);
-    run(0);
+    run(flags);
     const weapon = fired().find(e => e.ai) ?? tank.children.find(e => e.ai);
     const ai = weapon.ai;
     const place = (e, x, y = 0) => Object.assign(e.positionData.values, { x, y });
@@ -829,16 +829,110 @@ function targetingFixture(id) {
         place(other.tank, x);
         return other.tank;
     };
-    function scan(ticks = 2) {
+    function scan(ticks = 2, scanner = ai) {
         for (let i = 0; i < ticks; i++) {
             game.entities.preTick(++game.tick);
-            ai.tick(game.tick);
+            scanner.tick(game.tick);
             game.entities.postTick(game.tick);
         }
-        return ai.target;
+        return scanner.target;
     }
     return { game, tank, weapon, ai, place, player, scan };
 }
+
+test("turrets and drones acquire and retain targets out to 110% of their original radius", () => {
+    for (const [id, radius] of [[39, 1870], [41, 1870], [50, 1870], [12, 990], [25, 990], [52, 990], [72, 990], [48, 2200]]) {
+        const { ai, scan, player, place } = targetingFixture(id, id === 48 ? PRIMARY : 0);
+        assert.equal(ai.viewRange, radius, tanks[id].name);
+        const enemy = player(radius - 1);
+        assert.ok(scan() === enemy, tanks[id].name);
+        assert.ok(scan() === enemy);
+        place(enemy, radius + 1);
+        assert.ok(scan() === null);
+        assert.equal(ai.viewRange, radius);
+    }
+    for (const [id, flags] of [[63, F], [64, PRIMARY]]) {
+        const { tank, run, fired } = spawn(id);
+        run(flags);
+        const special = fired().find(d => d.rocket || d.generation === 0);
+        assert.ok(Math.abs(special.ai.viewRange - 1375 * tank.scaleFactor) < 1e-6);
+    }
+});
+
+test("N clears pending shots and pursuit before the next scan, then restores normal targeting", () => {
+    for (const id of [39, 41, 50, 12, 25, 52, 72, 64]) {
+        const { game, tank, weapon, ai, scan, player, place } = targetingFixture(id, id === 64 ? PRIMARY : 0);
+        const enemy = player(350);
+        assert.ok(scan() === enemy, tanks[id].name);
+        tank.inputs.flags = NO_AUTO_TARGET;
+        if (weapon.tank) weapon.tick(++game.tick);
+        else tank.tick(++game.tick);
+        assert.ok(ai.target === null && !ai.inputs.attemptingShot(), tanks[id].name);
+        assert.equal(ai.inputs.movement.magnitude, 0);
+        assert.ok(!game.entities.inner.some(e => e instanceof Bullet && e.tank === weapon));
+        place(new Triangle(game, false), 100);
+        assert.ok(scan(4) === null);
+        tank.inputs.flags = 0;
+        assert.ok(scan() === enemy);
+    }
+});
+
+test("N is per player and leaves manual turret aim, drone control and repulsion available", () => {
+    const { game, tank, weapon, ai, scan, player } = targetingFixture(41);
+    const other = player(300, 12);
+    other.tick(++game.tick);
+    const drone = game.entities.inner.find(e => e?.tank === other && e.ai);
+    tank.inputs.flags = NO_AUTO_TARGET | PRIMARY;
+    tank.inputs.mouse.set({ x: 400, y: 80 });
+    assert.ok(scan() === null);
+    tank.tick(game.tick);
+    assert.ok(ai.inputs.attemptingShot() && weapon.positionData.values.angle > 0);
+    assert.ok(scan(2, drone.ai) === tank);
+    const { x, y } = drone.positionData.values;
+    other.inputs.mouse.set({ x: x + 120, y });
+    for (const [flags, angle] of [[PRIMARY, 0], [RIGHT, Math.PI]]) {
+        other.inputs.flags = NO_AUTO_TARGET | flags;
+        drone.tick(++game.tick);
+        assert.ok(drone.ai.target === null);
+        assert.equal(drone.positionData.values.angle, angle);
+    }
+});
+
+test("N keeps Plaguebringer deployment and production active but prevents new poison drones from locking on", () => {
+    const { game, tank, weapon, player, scan } = targetingFixture(72);
+    const enemy = player(350);
+    tank.inputs.flags = NO_AUTO_TARGET | RIGHT | PRIMARY;
+    weapon.tick(++game.tick);
+    const children = game.entities.inner.filter(e => e?.launcher?.tank === weapon);
+    assert.equal(children.length, 4);
+    const { ai } = children[0];
+    assert.equal(ai.viewRange, 990);
+    tank.inputs.flags = NO_AUTO_TARGET;
+    assert.ok(scan(2, ai) === null);
+    weapon.destroy(false);
+    tank.inputs.flags = 0;
+    assert.ok(scan(2, ai) === enemy);
+    tank.inputs.flags = NO_AUTO_TARGET;
+    assert.ok(scan(1, ai) === null);
+});
+
+test("coalesced input packets use the latest N state while retaining quick F taps", () => {
+    const { game, tank } = spawn(12);
+    const client = new mod.exports.Client({ send() {} }, game);
+    client.camera = tank.cameraEntity;
+    tank.inputs = client.inputs;
+    const send = flags => client.onMessage(new mod.exports.Writer().u8(1).vu(flags).vf(0).vf(0).write(true), true);
+    for (const [first, last] of [[0, NO_AUTO_TARGET], [NO_AUTO_TARGET, 0]]) {
+        send(first);
+        send(F);
+        send(last);
+        client.tick(++game.tick);
+        assert.equal(tank.inputs.flags, last | F);
+        send(first);
+        client.tick(++game.tick);
+        assert.equal(tank.inputs.flags, first);
+    }
+});
 
 for (const id of [39, 50, 12, 25, 52]) {
     test(`${tanks[id].name} switches from a shape to a visible enemy and drops invalid locks`, () => {

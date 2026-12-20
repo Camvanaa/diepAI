@@ -56,7 +56,9 @@ To edit a Sandbox tank, search for its name in [SandboxTankDefinitions.json](bot
 | Spike and Mega Smasher | Spike has 1.2× base speed and 0.8× incoming knockback. Mega Smasher has 1.1× base speed and takes 0.1× knockback. |
 | All traps | The trap radius and collision size increase by 30%, including Blaster fragments. |
 
-Automatic turrets and drones prioritize visible enemy players over shapes within their usual range and firing arcs. A valid player lock stays stable. Cloaking breaks it immediately, including during the fade and while a nearby Landmine outline is visible. Drones lead moving targets and account for their own drift. Manual steering and repulsion still take priority.
+In Native, press **N** to break all current turret and drone locks and turn off automatic targeting. Press **N** again to resume. Manual aiming, steering, repulsion and drone production still work. The switch stays set during chat and resets on death or reconnect.
+
+Turrets and drones now have **10% more targeting range** (1,700 to 1,870 for turrets and 900 to 990 for standard drones). Within their firing arcs they prioritize visible enemy players over shapes. A valid player lock stays stable. Cloaking breaks it immediately, including during the fade and while a nearby Landmine outline is visible. Drones lead moving targets and account for their own drift.
 
 Rebuild the patched server and Native client together, then refresh open tabs. Run `node bot/build.mjs --live` and `node --test bot/out/cloaktest.js client/test/tank-pack.test.mjs client/test/render-entity.test.mjs` for model-free checks.
 
