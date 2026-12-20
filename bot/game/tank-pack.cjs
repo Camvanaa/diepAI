@@ -121,7 +121,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
     // Spike
     live[51] = {
         ...base[51],
-        upgradeMessage: "Hold right click for +30% speed, +50% guard rotation and double body damage. Lasts 1s + 0.25s per Acceleration point. Energy recharges immediately at 4% per second.",
+        upgradeMessage: "Hold right click for +30% speed, double guard rotation and double body damage. Lasts 1s + 0.25s per Acceleration point. Energy recharges immediately at 4% per second.",
         absorbtionFactor: 0.8,
         speed: 1.1,
         stats: base[51].stats.map((stat, index) =>

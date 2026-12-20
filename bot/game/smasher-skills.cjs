@@ -23,8 +23,10 @@ module.exports = function installSmasherSkills({ Entity, TankBody, tps }) {
                 tank.cameraEntity.cameraData.movementSpeed *= 1.3;
                 tank.damagePerTick *= 2;
             }
+            // Both rates use SpikeAddon's original 0.17 radians per tick.
+            const rotation = 0.17 * (this.active ? 1.5 : 0.75);
             for (const guard of tank.children) {
-                if (guard.radiansPerTick != null) guard.radiansPerTick = 0.17 * (this.active ? 1.5 : 1);
+                if (guard.radiansPerTick != null) guard.radiansPerTick = rotation;
             }
             gauge(tank, ENERGY, this.charge);
         }

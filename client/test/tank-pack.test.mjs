@@ -1123,10 +1123,14 @@ test("Spike scales acceleration duration, speed, damage and all four guards with
         cam.setStat(5, 6);
         const speed = cam.cameraData.values.movementSpeed;
         const damage = tank.damagePerTick;
-        const angles = tank.children.map(g => g.positionData.values.angle);
-        assert.equal(angles.length, 4);
-        advance(RIGHT);
-        assert.ok(tank.children.every((g, i) => Math.abs(g.positionData.values.angle - angles[i] - 0.17 * 1.5) < 1e-6));
+        assert.equal(tank.children.length, 4);
+        const checkRotation = (flags, expected) => {
+            const angles = tank.children.map(g => g.positionData.values.angle);
+            advance(flags);
+            assert.ok(tank.children.every((g, i) => Math.abs(g.positionData.values.angle - angles[i] - expected) < 1e-6));
+        };
+        checkRotation(0, 0.1275);
+        checkRotation(RIGHT, 0.255);
         tank.calculateStatData();
         assert.ok(tank.children.every(g => g.radiansPerTick === 0.17 * 1.5));
         assert.equal(tank.damagePerTick, damage * 2);
@@ -1135,10 +1139,9 @@ test("Spike scales acceleration duration, speed, damage and all four guards with
         advance(RIGHT, Math.round((1 + 0.25 * points) * 25) - 1);
         assert.equal(tank.damagePerTick, damage * 2);
         assert.equal(state.getPlayer().healthFlags & 0xffc, 4);
-        advance(RIGHT);
+        checkRotation(RIGHT, 0.1275);
         assert.equal(tank.damagePerTick, damage);
         assert.equal(cam.cameraData.values.movementSpeed, speed);
-        assert.ok(tank.children.every(g => g.radiansPerTick === 0.17));
     }
 });
 
@@ -1156,7 +1159,7 @@ test("Spike doubles contact damage on the first held tick, releases immediately 
     assert.ok(Math.abs(tank.smasherSkill.charge - .5) < 1e-6);
     advance();
     assert.equal(tank.damagePerTick, base);
-    assert.ok(tank.children.every(g => g.radiansPerTick === 0.17));
+    assert.ok(tank.children.every(g => g.radiansPerTick === 0.1275));
     assert.ok(Math.abs(tank.smasherSkill.charge - (.5 + .04 / 25)) < 1e-6);
     advance(0, 24);
     assert.ok(Math.abs(tank.smasherSkill.charge - .54) < 1e-6);
