@@ -515,7 +515,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
                 new PoisonLauncher(this, { ...poisonLauncher, angle: i * Math.PI / 2 }));
         }
         checkDeployment() {
-            if (this.deployed || this.deletionAnimation || !rightPressed(this)) return;
+            if (this.deployed || this.deletionAnimation || this.game.tick === this.spawnTick || !rightPressed(this)) return;
             this.deployed = true;
             this.ai.target = null;
             this.ai.tick = () => {};

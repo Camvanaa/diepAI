@@ -146,7 +146,7 @@ try {
         queue.push(...(tanks[id].sandboxUpgrades ?? tanks[id].upgrades));
     }
     assert.deepEqual(newTanks.filter(t => !reachable.has(t.id)).map(t => t.name), ["Pounder"]);
-    assert.equal(tanks[33].maxHealth, 72);
+    assert.equal(tanks[33].maxHealth, 122);
     assert.equal(tanks[50].postAddon, "autotwinsmasher");
     assert.deepEqual(tanks[36].sandboxUpgrades, [38, 50, 51, 56, 64, 74]);
     assert.equal(tanks[74].barrels.length, 0);

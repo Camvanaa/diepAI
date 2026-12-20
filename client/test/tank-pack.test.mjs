@@ -635,6 +635,24 @@ function plagueFixture(level = 0) {
     return { game, tank, carriers, children, advance, fired };
 }
 
+test("a coalesced right click only anchors carriers already in flight", () => {
+    const { game, tank, run, fired } = spawn(72);
+    tank.inputs.actionPress = RIGHT;
+    run(RIGHT);
+    const carriers = fired();
+    assert.equal(carriers.length, 3);
+    for (const carrier of carriers) {
+        carrier.applyPhysics();
+        carrier.tick(game.tick);
+        assert.equal(carrier.deployed, false);
+    }
+    run(RIGHT);
+    for (const carrier of carriers) {
+        carrier.applyPhysics();
+        assert.equal(carrier.deployed, true);
+    }
+});
+
 test("Plaguebringer halves carrier production and quarters poison launch rate at every Reload level", () => {
     for (let level = 0; level <= 7; level++) {
         const { tank, carriers, children, advance, fired } = plagueFixture(level);

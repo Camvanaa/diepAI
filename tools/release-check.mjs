@@ -63,7 +63,9 @@ assert.equal(tanks[74].name, "Star");
 assert.equal(tanks[74].flags.canClaimTriangles, true);
 assert.deepEqual(tanks[36].upgrades, [38, 50, 51]);
 assert.deepEqual(tanks[36].sandboxUpgrades, [38, 50, 51, 56, 64, 74]);
-assert.equal(tanks[33].maxHealth, 72);
+assert.equal(tanks[33].maxHealth, 122);
+assert.equal(tanks[61].stats[3].name, "Flame Duration");
+assert.equal(tanks[61].barrels[0].bullet.rangeFactor, 1.2);
 assert.equal(tanks[50].postAddon, "autotwinsmasher");
 
 if (site === "sh") {
