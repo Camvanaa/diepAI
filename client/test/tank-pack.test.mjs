@@ -87,7 +87,9 @@ test("every playable hull gains 50 base HP once, before level and Max Health bon
 });
 
 test("multi-barrel tanks apply the new projectile stats and timings to every intended gun", () => {
-    for (const [id, count, health, damage] of [[2, 3, 0.8, 0.65], [5, 8, 1, 0.6], [14, 5, 0.9, 0.65], [18, 6, 0.9, 0.65]]) {
+    for (const [id, count, health, damage] of [
+        [2, 3, 0.8, 0.65], [4, 4, 1, 0.85], [5, 8, 1, 0.7], [14, 5, 0.9, 0.65], [18, 6, 0.9, 0.65],
+    ]) {
         const { tank, fired } = spawn(id);
         for (const gun of tank.barrels) gun.shoot();
         assert.equal(fired().length, count);
@@ -101,6 +103,20 @@ test("multi-barrel tanks apply the new projectile stats and timings to every int
     assert.ok(tanks[19].barrels.every(b => b.bullet.speed === 1.6));
     assert.ok(tanks[67].barrels.every(b => b.bullet.speed === 1.8 && b.reload === 0.8));
     assert.deepEqual(tanks[68].barrels.map(b => b.size), [60, 60, 60, 60, 85.5, 85.5, 85.5, 85.5]);
+});
+
+test("Fortress deals 0.85x damage with its four guns and keeps 0.7x on its four traps", () => {
+    for (const points of [0, 7]) {
+        const { tank, fired } = spawn(68);
+        tank.cameraEntity.setStat(2, points);
+        for (const gun of tank.barrels) gun.shoot();
+        const shots = fired();
+        assert.equal(shots.length, 8);
+        assert.equal(shots.filter(shot => shot instanceof Trap).length, 4);
+        for (const shot of shots) {
+            assert.equal(shot.damagePerTick, (7 + 3 * points) * (shot instanceof Trap ? 0.7 : 0.85));
+        }
+    }
 });
 
 test("sniper and gunner bullets resist knockback without losing outgoing push", () => {

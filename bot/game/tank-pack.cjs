@@ -24,7 +24,8 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
     }
 
     tuneGuns(2, { health: 0.8, damage: 0.65 }); // Triplet
-    tuneGuns(5, { damage: 0.6 }); // Octo Tank
+    tuneGuns(4, { damage: 0.85 }); // Quad Tank
+    tuneGuns(5, { damage: 0.7 }); // Octo Tank
     for (const id of [14, 18]) tuneGuns(id, { health: 0.9, damage: 0.65 }); // Penta Shot, Triple Twin
     tuneGuns(42, {}, { reload: 1.75 }); // Spread Shot
     tuneGuns(43, { speed: 1.25 }, { recoil: 0.25 }); // Streamliner

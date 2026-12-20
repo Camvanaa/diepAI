@@ -37,7 +37,8 @@
 ## 当前沙盒平衡改动
 
 - 所有玩家车型的基础最大血量增加 50，等级与配点加成不变。普通车为 100，Overtrapper 和大多数沙盒车为 122，Auto Smasher 和 Cell 为 170，Mega Smasher 为 230。沙盒 JSON 已含这 50 点，原版车在 `tank-pack.cjs` 中统一增加。
-- Triplet 子弹生命系数为 0.8，Penta Shot 和 Triple Twin 为 0.9，三者伤害系数均为 0.65。Octo Tank 八根炮管的子弹伤害系数均为 0.6。Spread Shot 的装填间隔系数从 2 降至 1.75。
+- Triplet 子弹生命系数为 0.8，Penta Shot 和 Triple Twin 为 0.9，三者伤害系数均为 0.65。Spread Shot 的装填间隔系数从 2 降至 1.75。
+- Octo Tank 八根炮管的子弹伤害系数均为 0.7。Quad Tank 和 Fortress 各有四根普通子弹炮管，伤害系数均为 0.85。Fortress 的四根陷阱炮管保留 0.7 的伤害系数。
 - Streamliner 弹速系数为 1.25，后坐力为 0.25。Fortress 的四根子弹炮管从 95 缩短至 85.5，陷阱炮管不变。
 - Sniper、Assassin、Stalker、Ranger 和 Hunter 弹速系数均为 1.6。前三者的子弹受击退系数为 0.3，Ranger 为 0.15，Ranger 的视野系数为 0.6。
 - Gunner 和 Auto Gunner 的四根主炮子弹受击退系数为 0.6，Auto Gunner 顶炮不变。Fast Gunner 弹速系数为 1.8，子弹受击退系数为 0.5，装填间隔系数从 1.2 降到 0.8，装填速率提高 50%。
