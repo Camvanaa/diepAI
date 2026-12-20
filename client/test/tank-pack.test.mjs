@@ -539,6 +539,33 @@ function plagueFixture(level = 0) {
     return { game, tank, carriers, children, advance, fired };
 }
 
+test("Plaguebringer halves carrier production and quarters poison launch rate at every Reload level", () => {
+    for (let level = 0; level <= 7; level++) {
+        const { tank, carriers, children, advance, fired } = plagueFixture(level);
+        const interval = 15 * 0.914 ** level;
+        for (const gun of tank.barrels) assert.equal(gun.shootCycle.reloadTime, 18 * interval);
+        advance(PRIMARY | RIGHT, Math.ceil(interval));
+        for (const carrier of carriers) {
+            assert.equal(children(carrier).length, 4);
+            for (const gun of carrier.launchers) {
+                assert.equal(gun.shootCycle.reloadTime, interval);
+                assert.ok(Math.abs(gun.physicsData.values.size / carrier.scaleFactor - 76.5) < 1e-6);
+                assert.ok(Math.abs(gun.physicsData.values.width / carrier.scaleFactor - 45.36) < 1e-6);
+            }
+            for (const d of children(carrier)) {
+                assert.ok(Math.abs(d.physicsData.values.size / carrier.scaleFactor - 25.2) < 1e-6);
+            }
+        }
+        advance(PRIMARY);
+        for (const carrier of carriers) assert.equal(children(carrier).length, 8);
+        const next = Math.ceil(18 * interval);
+        advance(0, next - Math.ceil(interval) - 2);
+        assert.equal(fired().filter(d => !d.launcher).length, 3);
+        advance(0);
+        assert.equal(fired().filter(d => !d.launcher).length, 6);
+    }
+});
+
 test("Plaguebringer only launches from anchored carriers while firing, with four shots per side", () => {
     for (const level of [0, 7]) {
         const { tank, carriers, children, advance, fired } = plagueFixture(level);
@@ -559,7 +586,7 @@ test("Plaguebringer only launches from anchored carriers while firing, with four
         }
         advance(0, 10);
         assert.equal(fired().length, 3, "paused with three rounds still in each barrel");
-        advance(PRIMARY | RIGHT, 25);
+        advance(PRIMARY | RIGHT, 46);
         for (const [i, d] of carriers.entries()) {
             const { x, y, angle } = positions[i];
             assert.equal(d.positionData.values.x, x);
@@ -576,8 +603,8 @@ test("Plaguebringer only launches from anchored carriers while firing, with four
 });
 
 test("Plaguebringer spends each carrier independently, releases its slot once and ignores held right on replacements", () => {
-    const { carriers: [first, second], children, advance, fired } = plagueFixture();
-    advance(PRIMARY | RIGHT, 15);
+    const { game, carriers: [first, second], children, advance, fired } = plagueFixture();
+    advance(PRIMARY | RIGHT, 46);
     const brood = children(first);
     assert.equal(brood.length, 16);
     for (const d of brood.slice(1)) d.destroy();
@@ -591,7 +618,7 @@ test("Plaguebringer spends each carrier independently, releases its slot once an
     assert.ok(second.hash && !second.deletionAnimation);
     assert.equal(children(second).length, 16);
     assert.equal(first.barrelEntity.droneCount, 0);
-    advance(RIGHT, 110);
+    advance(RIGHT, 271 - game.tick);
     const replacement = fired().find(d => !d.launcher && d.barrelEntity === first.barrelEntity);
     assert.ok(replacement && !replacement.deployed);
     advance(0);
@@ -661,6 +688,91 @@ test("poison drone collisions apply the original dart poison and credit its play
     assert.equal(hp(), 0);
     assert.equal(kills.length, 1);
     assert.ok(kills[0][0] === victim && kills[0][1] === d);
+});
+
+function cellFixture() {
+    const { game, tank, run, fired } = spawn(64);
+    function step(flags, actionPress = 0) {
+        tank.inputs.actionPress = actionPress;
+        run(flags);
+        for (const d of fired()) {
+            d.applyPhysics();
+            d.tick(game.tick);
+        }
+    }
+    return { game, tank, run, fired, step };
+}
+
+test("Cell launches on left click, divides once per right press and shows health at every generation", () => {
+    const { game, tank, step, fired } = cellFixture();
+    const check = generation => {
+        assert.equal(fired().length, 2 ** generation);
+        assert.equal(tank.barrels[0].droneCount, 1);
+        for (const d of fired()) {
+            assert.equal(d.generation, generation);
+            assert.equal(d.healthData.values.flags & 1, 0);
+            assert.equal(d.healthData.values.maxHealth, tank.healthData.values.maxHealth * 0.3 * 0.75 ** generation);
+            assert.equal(d.healthData.values.health, d.healthData.values.maxHealth * 0.3);
+        }
+    };
+    step(RIGHT);
+    assert.equal(fired().length, 0);
+    step(PRIMARY);
+    check(0);
+    step(RIGHT, RIGHT);
+    for (const d of fired()) d.tick(game.tick); // New entities can tick in the same engine pass.
+    check(1);
+    step(RIGHT);
+    check(1);
+    step(RIGHT, RIGHT); // Release and re-press coalesced in a single tick.
+    check(2);
+    step(0);
+    step(RIGHT);
+    check(2);
+});
+
+test("Cell steers every generation with left click and returns to AI without repelling", () => {
+    const { tank, step, fired } = cellFixture();
+    step(PRIMARY);
+    for (let generation = 0; generation <= 2; generation++) {
+        if (generation) step(RIGHT);
+        for (const d of fired()) {
+            d.ai.state = 1;
+            d.ai.inputs.mouse.set({ x: 0, y: 600 });
+        }
+        tank.inputs.mouse.set({ x: 600, y: 0 });
+        for (const flags of [generation ? PRIMARY | RIGHT : PRIMARY, 0]) {
+            step(flags);
+            for (const d of fired()) {
+                const { x, y, angle } = d.positionData.values;
+                const aim = flags & PRIMARY ? tank.inputs.mouse : d.ai.inputs.mouse;
+                assert.equal(angle, Math.atan2(aim.y - y, aim.x - x));
+            }
+        }
+    }
+});
+
+test("Cell still splits on death, shares one slot and clears on tank change", () => {
+    const { tank, step, fired, run } = cellFixture();
+    step(PRIMARY);
+    fired()[0].healthData.health = 0;
+    step(0);
+    assert.equal(fired().length, 2);
+    fired()[0].healthData.health = 0;
+    step(RIGHT);
+    assert.equal(fired().length, 4);
+    assert.ok(fired().every(d => d.generation === 2));
+    run(PRIMARY, 460);
+    assert.equal(fired().length, 4);
+    for (const d of fired()) d.healthData.health = 0;
+    for (let i = 0; i < 8; i++) step(0);
+    assert.equal(fired().length, 0);
+    assert.equal(tank.barrels[0].droneCount, 0);
+    step(PRIMARY);
+    assert.equal(fired().length, 1);
+    tank.setTank(0);
+    for (let i = 0; i < 8; i++) step(RIGHT);
+    assert.equal(fired().length, 0);
 });
 
 function targetingFixture(id) {

@@ -5,6 +5,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     const TANK = 2, ENEMY = 15, POISON = 7, FROST = 19, POISON_GLOW = 20;
     const VISIBLE = 1, DRAW_FIRST = 8, STAR = 16, NO_DAMAGE_FLASH = 128, TRAPEZOID = 1;
     const LEFT_CLICK = 1, DAMAGE = 2, PENETRATION = 3;
+    const HIDDEN_HEALTHBAR = 1;
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
     const EMBER = 21;
@@ -347,12 +348,13 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     }
 
     // Each side of a Plaguebringer carrier has its own non-refilling magazine.
+    const launcherScale = 0.9;
     const poisonLauncher = {
         offset: 0,
-        size: 85,
-        width: 50.4,
+        size: 85 * launcherScale,
+        width: 50.4 * launcherScale,
         delay: 0,
-        reload: 0.25,
+        reload: 1,
         recoil: 0,
         isTrapezoid: true,
         trapezoidDirection: 0,
@@ -366,7 +368,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             speed: 0.8,
             scatterRate: 1,
             lifeLength: -1,
-            sizeRatio: 1,
+            sizeRatio: 1 / launcherScale, // Keep drone size independent of the narrower muzzle.
             absorbtionFactor: 1,
             poisonDamage: 0.00075,
             poisonDuration: 30,
@@ -470,6 +472,16 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
     }
 
+    // Track the edge per drone. A new drone inherits the held button, while
+    // actionPress preserves a release and re-press within one server tick.
+    function rightPressed(drone) {
+        const inputs = drone.tank.inputs;
+        const held = inputs.attemptingRepel();
+        const pressed = held && (!drone.rightHeld || (inputs.actionPress & RIGHT));
+        drone.rightHeld = held;
+        return !inputs.deleted && pressed;
+    }
+
     class PlagueCarrier extends Drone {
         constructor(barrel, tank, definition, angle) {
             super(barrel, tank, definition, angle);
@@ -486,15 +498,10 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
                 new PoisonLauncher(this, { ...poisonLauncher, angle: i * Math.PI / 2 }));
         }
         checkDeployment() {
-            const inputs = this.tank.inputs;
-            if (this.deployed || inputs.deleted || this.deletionAnimation) return;
-            const held = inputs.attemptingRepel();
-            if (held && (!this.rightHeld || (inputs.actionPress & RIGHT))) {
-                this.deployed = true;
-                this.ai.target = null;
-                this.ai.tick = () => {};
-            }
-            this.rightHeld = held;
+            if (this.deployed || this.deletionAnimation || !rightPressed(this)) return;
+            this.deployed = true;
+            this.ai.target = null;
+            this.ai.tick = () => {};
         }
         applyPhysics() {
             this.checkDeployment();
@@ -544,6 +551,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     class SplittingCell extends Drone {
         constructor(barrel, tank, definition, angle, generation = 0, family = { live: 0 }) {
             super(barrel, tank, definition, angle);
+            this.canRepel = false;
+            this.rightHeld = tank.inputs.attemptingRepel();
+            this.healthData.values.flags &= ~HIDDEN_HEALTHBAR;
             this.generation = generation;
             this.family = family;
             ++family.live;
@@ -562,10 +572,25 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             onlyTanks(this, 1250 * tank.scaleFactor);
             new CellArmor(this);
         }
+        tick(tick) {
+            if (!this.hash) return;
+            // A child can tick immediately after creation. Consume each click
+            // only on cells that already existed before this tick.
+            if (tick > this.spawnTick && rightPressed(this) && alive(this) && this.canSplit()) {
+                this.destroy();
+                return;
+            }
+            super.tick(tick);
+        }
+        canSplit() {
+            const barrel = this.barrelEntity;
+            return Entity.exists(barrel) && alive(this.tank) &&
+                this.generation < barrel.definition.bullet.splitParams.maxSplitCount;
+        }
         destroy(animate = true) {
             if (!this.hash) return;
             const barrel = this.barrelEntity, p = barrel.definition.bullet.splitParams;
-            if (animate && !this.deletionAnimation && this.generation < p.maxSplitCount && Entity.exists(barrel) && alive(this.tank)) {
+            if (animate && !this.deletionAnimation && this.canSplit()) {
                 const { x, y, angle } = this.positionData.values;
                 for (let i = 0; i < p.splitBulletCount; ++i) {
                     const aim = angle + (i - (p.splitBulletCount - 1) / 2) * p.splitAngle;
@@ -628,7 +653,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     // spaced ring around the body, up to 1 + Health Regen. Triangles gain half of what each Body
     // Damage and Max Health point gives the body; the ring turns with the movement speed.
     const BODY_DAMAGE = 5, MAX_HEALTH = 6, HEALTH_REGEN = 7;
-    const NO_OWN_TEAM_COLLISION = 8, CAN_ESCAPE_ARENA = 256, HIDDEN_HEALTHBAR = 1;
+    const NO_OWN_TEAM_COLLISION = 8, CAN_ESCAPE_ARENA = 256;
     const TAU = 2 * Math.PI, RING_PADDING = 55 * Math.SQRT1_2;
     const rings = new WeakMap();
     const ringOf = (tank) => {

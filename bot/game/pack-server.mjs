@@ -118,8 +118,8 @@ function tankDefinitionsForMode(gamemode) {
           : new Flame(this, this.tank, tankDefinition, angle);`);
     replace('this.barrelEntity.definition.bullet.type === "minion";', `this.barrelEntity.definition.bullet.type === "minion" ||
       this.barrelEntity.definition.bullet.type === "contaminator";`);
-    // Plaguebringer reserves right click for deployment. Ignore it for both
-    // the manual/AI decision and the steering direction of either drone type.
+    // Plaguebringer and Cell reserve right click for deployment and division.
+    // Ignore it for both the manual/AI decision and the steering direction.
     replace("this.tank.inputs.deleted || !this.tank.inputs.attemptingShot() && !this.tank.inputs.attemptingRepel();",
         "this.tank.inputs.deleted || !this.tank.inputs.attemptingShot() && (this.canRepel === false || !this.tank.inputs.attemptingRepel());");
     replace("if (this.canControlDrones && inputs.attemptingRepel()) {",
