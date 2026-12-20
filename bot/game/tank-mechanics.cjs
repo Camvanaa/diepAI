@@ -5,7 +5,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     const TANK = 2, ENEMY = 15, POISON = 7, FROST = 19, POISON_GLOW = 20;
     const VISIBLE = 1, DRAW_FIRST = 8, STAR = 16, NO_DAMAGE_FLASH = 128, TRAPEZOID = 1;
     const LEFT_CLICK = 1, DAMAGE = 2, PENETRATION = 3;
-    const HIDDEN_HEALTHBAR = 1;
+    const HIDDEN_HEALTHBAR = 1, ALWAYS_SHOW_HEALTHBAR = 2; // HealthFlags in the Native client.
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
     const EMBER = 21;
@@ -553,7 +553,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             super(barrel, tank, definition, angle);
             this.canRepel = false;
             this.rightHeld = tank.inputs.attemptingRepel();
-            this.healthData.values.flags &= ~HIDDEN_HEALTHBAR;
+            this.healthData.values.flags = ALWAYS_SHOW_HEALTHBAR;
             this.generation = generation;
             this.family = family;
             ++family.live;
@@ -565,7 +565,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             const ratio = barrel.definition.bullet.splitParams.sizeRatio ** generation;
             this.physicsData.values.size *= ratio;
             this.healthData.values.maxHealth = tank.healthData.values.maxHealth * 0.3 * ratio;
-            this.healthData.values.health = this.healthData.values.maxHealth * 0.3;
+            this.healthData.values.health = this.healthData.values.maxHealth * (generation === 0 ? 0.3 : 1);
             this.damagePerTick = (20 + 6 * this.cameraEntity.cameraData.statLevels.values[5]) * 0.3 * ratio;
             this.baseAccel = this.cameraEntity.cameraData.values.movementSpeed * 10 * 0.9 ** generation;
             this.ai.aimSpeed = this.ai.movementSpeed = this.baseAccel;

@@ -111,8 +111,9 @@ export class EntityOverlays {
             // f807 compares floats. A full authoritative pair cannot start a new damage bar
             // if the two tracks briefly disagree; an existing bar still animates on healing.
             const damaged = poison > 0 || (hp > 0 && f32(hp) < f32(cap) && (e.health < e.maxHealth || e.healthBarAlpha > 0));
-            if (!damaged && e.healthBarAlpha === 0) continue;
-            e.healthBarAlpha = f32(damaged ? Math.min(1, e.healthBarAlpha + dtMs / 50) : Math.max(0, e.healthBarAlpha - dtMs / 300));
+            const showBar = damaged || (e.health > 0 && !!(e.healthFlags & HealthFlags.alwaysShowHealthbar));
+            if (!showBar && e.healthBarAlpha === 0) continue;
+            e.healthBarAlpha = f32(showBar ? Math.min(1, e.healthBarAlpha + dtMs / 50) : Math.max(0, e.healthBarAlpha - dtMs / 300));
             const alpha = f32(e.healthBarAlpha * (e.key === self ? 1 : e.overlayOpacity));
             if (alpha < .01) continue;
 

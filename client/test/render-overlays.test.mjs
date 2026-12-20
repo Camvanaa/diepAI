@@ -171,6 +171,22 @@ test('tweened world counters do not add one bitmap to the LRU per frame', (t) =>
     assert.equal(surfaces, initialSurfaces + 1, 'one scratch canvas for both dynamic scores and HP');
 });
 
+test('full-health Cell offspring retain their own bars while ordinary full-health units stay hidden', () => {
+    const state = new WorldState();
+    const renderer = new WorldRenderer(new ColorPalette(), new TextCache());
+    renderer.config.showGrid = false;
+    for (const [i, healthFlags] of [0, 2, 2].entries()) {
+        const cell = state.acquireEntity(key(i + 1), (1 << 3) | (1 << 4) | (1 << 10) | (1 << 11), 1, 100);
+        Object.assign(cell, { x: i * 120, sides: 1, size: 36, health: 46.8, maxHealth: 46.8, healthFlags });
+        cell.initInterp(100);
+    }
+    const draws = [];
+    renderer.render(traceContext(draws), state, 960, 540, 1, 160, 0.05);
+    const bars = draws.filter(([kind]) => kind === 'health');
+    assert.deepEqual(bars.map(bar => bar[1]), ['555555', '85e37d', '555555', '85e37d']);
+    for (const i of [0, 2]) assert.deepEqual(bars[i].slice(4, 8), bars[i + 1].slice(4, 8));
+});
+
 test('rapid full-health upgrades never paint a health bar; real damage still appears and fades', () => {
     const state = new WorldState();
     const renderer = new WorldRenderer(new ColorPalette(), new TextCache());

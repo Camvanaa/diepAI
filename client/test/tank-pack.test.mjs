@@ -23,6 +23,7 @@ const { outputFiles: [bundle] } = await build({
         export { TeamEntity } from "./Entity/Misc/TeamEntity";
         export { Inputs } from "./Entity/AI";
         export { default as tanks } from "./Const/TankDefinitions";
+        export { magicNum } from "./config";
     ` },
     bundle: true, write: false, platform: "node", format: "cjs",
     plugins: [{ name: "no-server", setup(builder) {
@@ -94,6 +95,29 @@ function flameFixture(points = 7, durationPoints = 0, teamColor) {
     }
     return { game, tank, victim, flames, hit, embers, hp, advance };
 }
+
+test("only Sandbox Assassin can upgrade to Viper or Glacier, and Viper labels its damage stat", () => {
+    const { standard, sandbox } = makeLiveTankTable(baseTanks);
+    assert.deepEqual(sandbox[6].upgrades, baseTanks[6].upgrades);
+    assert.deepEqual(sandbox[15].upgrades, [...baseTanks[15].upgrades, 71, 73]);
+    assert.deepEqual(standard[15].upgrades, baseTanks[15].upgrades);
+    const xor = mod.exports.magicNum % tanks.filter(Boolean).length;
+    for (const id of [71, 73]) {
+        assert.deepEqual(sandbox.filter(t => t?.upgrades.includes(id)).map(t => t.id), [15]);
+        const { game, tank } = spawn(6);
+        const client = new mod.exports.Client({ send() {} }, game);
+        client.camera = tank.cameraEntity;
+        const upgrade = next => {
+            client.onMessage(new mod.exports.Writer().u8(4).vi(next ^ xor).write(true), true);
+            client.tick(++game.tick);
+            return tank.currentTank;
+        };
+        assert.equal(upgrade(id), 6);
+        assert.equal(upgrade(15), 15);
+        assert.equal(upgrade(id), id);
+        if (id === 71) assert.equal(client.camera.cameraData.statNames[2], "Poison Concentration");
+    }
+});
 
 test("Flame Duration scales penetration from 2 HP and extends burns independently of Reload", () => {
     for (const reload of [0, 7]) for (let points = 0; points <= 7; points++) {
@@ -710,9 +734,9 @@ test("Cell launches on left click, divides once per right press and shows health
         assert.equal(tank.barrels[0].droneCount, 1);
         for (const d of fired()) {
             assert.equal(d.generation, generation);
-            assert.equal(d.healthData.values.flags & 1, 0);
+            assert.equal(d.healthData.values.flags, 2);
             assert.equal(d.healthData.values.maxHealth, tank.healthData.values.maxHealth * 0.3 * 0.75 ** generation);
-            assert.equal(d.healthData.values.health, d.healthData.values.maxHealth * 0.3);
+            assert.equal(d.healthData.values.health, d.healthData.values.maxHealth * (generation === 0 ? 0.3 : 1));
         }
     };
     step(RIGHT);
@@ -758,10 +782,12 @@ test("Cell still splits on death, shares one slot and clears on tank change", ()
     fired()[0].healthData.health = 0;
     step(0);
     assert.equal(fired().length, 2);
+    assert.ok(fired().every(d => d.healthData.values.health === d.healthData.values.maxHealth));
     fired()[0].healthData.health = 0;
     step(RIGHT);
     assert.equal(fired().length, 4);
     assert.ok(fired().every(d => d.generation === 2));
+    assert.ok(fired().every(d => d.healthData.values.health === d.healthData.values.maxHealth));
     run(PRIMARY, 460);
     assert.equal(fired().length, 4);
     for (const d of fired()) d.healthData.health = 0;
@@ -770,6 +796,7 @@ test("Cell still splits on death, shares one slot and clears on tank change", ()
     assert.equal(tank.barrels[0].droneCount, 0);
     step(PRIMARY);
     assert.equal(fired().length, 1);
+    assert.equal(fired()[0].healthData.values.health, fired()[0].healthData.values.maxHealth * 0.3);
     tank.setTank(0);
     for (let i = 0; i < 8; i++) step(RIGHT);
     assert.equal(fired().length, 0);

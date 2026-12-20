@@ -132,6 +132,7 @@ export const enum BarrelFlags {
 
 export const enum HealthFlags {
     hiddenHealthbar = 1 << 0,
+    alwaysShowHealthbar = 1 << 1,
 }
 
 export const enum NameFlags {
