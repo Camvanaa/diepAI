@@ -29,6 +29,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
     for (const id of [14, 18]) tuneGuns(id, { health: 0.9, damage: 0.65 }); // Penta Shot, Triple Twin
     tuneGuns(42, {}, { reload: 1.75 }); // Spread Shot
     tuneGuns(43, { speed: 1.25 }, { recoil: 0.25 }); // Streamliner
+    tuneGuns(49, { health: 2.6, damage: 3.9 }); // Annihilator
 
     // Keep outgoing push unchanged when reducing the knockback a bullet receives.
     for (const id of [6, 15, 21]) { // Sniper, Assassin, Stalker
@@ -54,20 +55,14 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
     // Hybrid and Overtrapper share Overlord's drone speed.
     const overlordSpeed = base[12].barrels.find(barrel => barrel.bullet.type === "drone").bullet.speed;
 
-    // Hybrid
-    live[25] = {
-        ...base[25],
-        barrels: base[25].barrels.map(barrel => {
-            if (barrel.bullet.type !== "drone") return barrel;
-            return {
-                ...barrel,
-                bullet: {
-                    ...barrel.bullet,
-                    speed: overlordSpeed,
-                },
-            };
-        }),
-    };
+    // Hybrid's main gun and autonomous drone launcher have separate bonuses.
+    for (const barrel of live[25].barrels) {
+        if (barrel.bullet.type === "bullet") barrel.bullet.speed = 0.77;
+        if (barrel.bullet.type === "drone") {
+            barrel.bullet.speed = overlordSpeed;
+            barrel.droneRangeFactor = 1.5;
+        }
+    }
 
     // Manager
     live[26] = {

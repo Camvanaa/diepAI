@@ -594,6 +594,20 @@ test("Manager counts six new drones, then waits 30 seconds for another F press",
     assert.equal(tank.styleData.values.opacity, 0);
 });
 
+test("Annihilator gains 30% penetration and damage while Hybrid gains 10% main gun speed", () => {
+    for (let points = 0; points <= 7; points++) {
+        for (const id of [49, 25]) {
+            const { tank, run, fired } = spawn(id);
+            for (const stat of [2, 3, 4]) tank.cameraEntity.setStat(stat, points);
+            run(PRIMARY);
+            const shot = fired().find(p => p.barrelEntity.definition.bullet.type === "bullet");
+            assert.equal(shot.healthData.values.maxHealth, (2 + 1.5 * points) * (id === 49 ? 2.6 : 2));
+            assert.equal(shot.damagePerTick, (7 + 3 * points) * (id === 49 ? 3.9 : 3));
+            assert.equal(shot.baseAccel, (20 + 3 * points) * (id === 49 ? 0.7 : 0.77));
+        }
+    }
+});
+
 test("Hybrid and both Overtrapper launchers match Overlord drone speed at every upgrade", () => {
     for (let level = 0; level <= 7; level++) {
         const drones = id => {
@@ -606,13 +620,15 @@ test("Hybrid and both Overtrapper launchers match Overlord drone speed at every 
         const hybrid = drones(25), overtrapper = drones(33);
         assert.equal(hybrid.length, 1);
         assert.equal(overtrapper.length, 2);
+        assert.equal(hybrid[0].ai.viewRange, 1485);
+        assert.equal(overlord.ai.viewRange, 990);
+        assert.ok(overtrapper.every(d => d.ai.viewRange === 990));
         for (const drone of [...hybrid, ...overtrapper]) {
             assert.equal(drone.baseAccel, overlord.baseAccel);
             assert.equal(drone.ai.movementSpeed, overlord.ai.movementSpeed);
             assert.equal(drone.ai.aimSpeed, overlord.ai.aimSpeed);
         }
     }
-    assert.equal(tanks[25].barrels[0].bullet.speed, 0.7);
     assert.equal(tanks[33].barrels[0].bullet.speed, 2);
 });
 
@@ -963,7 +979,7 @@ test("only Auto 3 and Auto 5 get longer and faster ring turrets", () => {
 });
 
 test("turrets and drones acquire and drop targets at their own range limits", () => {
-    for (const [id, radius] of [[39, 1870], [40, 2337.5], [41, 2337.5], [50, 1870], [12, 990], [25, 990], [52, 990], [72, 990], [48, 2200]]) {
+    for (const [id, radius] of [[39, 1870], [40, 2337.5], [41, 2337.5], [50, 1870], [12, 990], [25, 1485], [52, 990], [72, 990], [48, 2200]]) {
         const { ai, scan, player, place } = targetingFixture(id, id === 48 ? PRIMARY : 0);
         assert.equal(ai.viewRange, radius, tanks[id].name);
         const enemy = player(radius - 1);

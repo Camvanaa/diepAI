@@ -28,6 +28,9 @@ function patchWeaponTargeting(replace) {
         bullet: { ...AutoTurretMiniDefinition.bullet, speed: tuning.speed }
       } : AutoTurretMiniDefinition);
       if (tuning) base.ai.effectiveRange *= tuning.rangeFactor;`);
+    // Use the same scaled radius for the drone's scan and its owner-distance filter.
+    replace("    this.ai.viewRange = 900;\n    this.ai.targetFilter =",
+        "    this.ai.viewRange = 900 * (barrel.definition.droneRangeFactor ?? 1);\n    this.ai.targetFilter =");
     // Subclasses assign their own ranges after AI construction. Apply the bonus once
     // so spatial queries, drone leash checks and existing locks all use the same radius.
     replace("    this.viewRange = 1700;", `    this.isWeapon = owner instanceof AutoTurret || owner instanceof Drone;
