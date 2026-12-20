@@ -520,6 +520,149 @@ test("Overtrapper splits eight drones between manual and autonomous steering", (
     }
 });
 
+function plagueFixture(level = 0) {
+    const { game, tank, run, fired } = spawn(72);
+    for (const stat of [1, 2, 3, 4]) tank.cameraEntity.setStat(stat, level);
+    run(0);
+    const carriers = fired();
+    assert.equal(carriers.length, 3);
+    const children = carrier => fired().filter(d => d.launcher?.tank === carrier);
+    function advance(flags, count = 1) {
+        for (let i = 0; i < count; i++) {
+            run(flags);
+            for (const d of fired()) {
+                d.applyPhysics();
+                d.tick(game.tick);
+            }
+        }
+    }
+    return { game, tank, carriers, children, advance, fired };
+}
+
+test("Plaguebringer only launches from anchored carriers while firing, with four shots per side", () => {
+    for (const level of [0, 7]) {
+        const { tank, carriers, children, advance, fired } = plagueFixture(level);
+        tank.inputs.mouse.set({ x: 500, y: 0 });
+        advance(PRIMARY, 8);
+        assert.equal(fired().length, 3, "mobile carriers do not fire");
+        const positions = carriers.map(d => ({ ...d.positionData.values }));
+        advance(RIGHT, 2);
+        advance(0, 5);
+        assert.equal(fired().length, 3, "anchoring alone does not fire");
+        for (const d of carriers) d.addVelocity(0, 120);
+        advance(PRIMARY);
+        for (const d of carriers) {
+            assert.equal(d.physicsData.values.sides, 4);
+            assert.deepEqual(d.launchers.map(b => b.definition.angle), [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2]);
+            assert.equal(children(d).length, 4);
+            for (const child of children(d)) child.destroy(false);
+        }
+        advance(0, 10);
+        assert.equal(fired().length, 3, "paused with three rounds still in each barrel");
+        advance(PRIMARY | RIGHT, 25);
+        for (const [i, d] of carriers.entries()) {
+            const { x, y, angle } = positions[i];
+            assert.equal(d.positionData.values.x, x);
+            assert.equal(d.positionData.values.y, y);
+            assert.equal(d.positionData.values.angle, angle);
+            assert.equal(d.velocity.magnitude, 0);
+            assert.equal(children(d).length, 12);
+            for (const gun of d.launchers) {
+                assert.equal(gun.launched, 4);
+                assert.equal(children(d).filter(child => child.launcher === gun).length, 3);
+            }
+        }
+    }
+});
+
+test("Plaguebringer spends each carrier independently, releases its slot once and ignores held right on replacements", () => {
+    const { carriers: [first, second], children, advance, fired } = plagueFixture();
+    advance(PRIMARY | RIGHT, 15);
+    const brood = children(first);
+    assert.equal(brood.length, 16);
+    for (const d of brood.slice(1)) d.destroy();
+    advance(PRIMARY | RIGHT, 8);
+    assert.equal(children(first).length, 1);
+    assert.ok(!first.deletionAnimation);
+    brood[0].destroy();
+    assert.ok(first.deletionAnimation);
+    advance(RIGHT, 8);
+    assert.ok(!first.hash && first.launchers.every(gun => !gun.hash && !gun.droneCount));
+    assert.ok(second.hash && !second.deletionAnimation);
+    assert.equal(children(second).length, 16);
+    assert.equal(first.barrelEntity.droneCount, 0);
+    advance(RIGHT, 110);
+    const replacement = fired().find(d => !d.launcher && d.barrelEntity === first.barrelEntity);
+    assert.ok(replacement && !replacement.deployed);
+    advance(0);
+    advance(RIGHT);
+    assert.ok(replacement.deployed);
+    assert.equal(children(replacement).length, 0);
+});
+
+test("poison drones use left-click and autonomous aiming without right-click repulsion or a timeout", () => {
+    const { game, tank, carriers: [carrier], children, advance, fired } = plagueFixture(7);
+    advance(RIGHT | PRIMARY);
+    const [d] = children(carrier);
+    assert.equal(d.lifeLength, Infinity);
+    assert.equal(d.baseAccel, 41 * 0.8);
+    assert.equal(d.ai.aimSpeed, d.baseAccel);
+    assert.equal(d.physicsData.values.sides, 3);
+    assert.equal(d.styleData.values.color, 7);
+    assert.equal(d.healthData.values.maxHealth, 25);
+    assert.equal(d.damagePerTick, 28 * 0.01);
+    const aim = flags => {
+        tank.inputs.flags = flags;
+        const { x, y } = d.positionData.values;
+        tank.inputs.mouse.set({ x: x + 120, y });
+        d.ai.state = 1;
+        d.ai.inputs.mouse.set({ x, y: y + 120 });
+        d.tick(++game.tick);
+        return d.positionData.values.angle;
+    };
+    assert.equal(aim(PRIMARY), 0);
+    assert.equal(aim(PRIMARY | RIGHT), 0);
+    assert.equal(aim(RIGHT), Math.PI / 2);
+    assert.equal(aim(0), Math.PI / 2);
+    carrier.destroy(false);
+    game.tick += 3000;
+    advance(0);
+    assert.ok(d.hash && !d.deletionAnimation, "survives its carrier");
+    tank.setTank(0);
+    advance(0, 8);
+    assert.equal(fired().length, 0);
+});
+
+test("poison drone collisions apply the original dart poison and credit its player", () => {
+    const { game, tank, carriers: [carrier], children, advance } = plagueFixture();
+    const { tank: victim } = spawn(0, game);
+    victim.setInvulnerability(true);
+    victim.setInvulnerability(false);
+    victim.regenPerTick = 0;
+    advance(RIGHT | PRIMARY);
+    const [d] = children(carrier);
+    const kills = [];
+    tank.onKill = (enemy, weapon) => kills.push([enemy, weapon]);
+    const hp = () => victim.healthData.values.health;
+    const before = hp();
+    d.positionData.x = victim.positionData.values.x + 1;
+    d.positionData.y = victim.positionData.values.y;
+    game.entities.handleCollision(d, victim);
+    assert.ok(hp() < before);
+    assert.ok(victim.children.some(e => e.styleData.values.color === 20));
+    d.destroy(false);
+    const direct = hp(), poison = 0.00075 * 60 / 25;
+    game.tick++;
+    victim.applyPhysics();
+    assert.ok(Math.abs(direct - hp() - poison) < 1e-6);
+    victim.healthData.health = poison;
+    game.tick++;
+    victim.applyPhysics();
+    assert.equal(hp(), 0);
+    assert.equal(kills.length, 1);
+    assert.ok(kills[0][0] === victim && kills[0][1] === d);
+});
+
 function targetingFixture(id) {
     const { game, tank, run, fired } = spawn(id);
     run(0);

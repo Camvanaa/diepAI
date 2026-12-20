@@ -92,8 +92,13 @@ function tankDefinitionsForMode(gamemode) {
     const shoot = '    switch (this.definition.bullet.type) {\n      case "skimmer":';
     replace(shoot, `    switch (this.definition.bullet.type) {
       case "rocketdrone":
-      case "contaminator":
         projectile = new liveTankMechanics.ArmedDrone(this, this.tank, tankDefinition, angle);
+        break;
+      case "contaminator":
+        projectile = new liveTankMechanics.PlagueCarrier(this, this.tank, tankDefinition, angle);
+        break;
+      case "poisondrone":
+        projectile = new liveTankMechanics.PoisonDrone(this, this.tank, angle);
         break;
       case "split":
         projectile = new liveTankMechanics.SplittingCell(this, this.tank, tankDefinition, angle);
@@ -113,6 +118,12 @@ function tankDefinitionsForMode(gamemode) {
           : new Flame(this, this.tank, tankDefinition, angle);`);
     replace('this.barrelEntity.definition.bullet.type === "minion";', `this.barrelEntity.definition.bullet.type === "minion" ||
       this.barrelEntity.definition.bullet.type === "contaminator";`);
+    // Plaguebringer reserves right click for deployment. Ignore it for both
+    // the manual/AI decision and the steering direction of either drone type.
+    replace("this.tank.inputs.deleted || !this.tank.inputs.attemptingShot() && !this.tank.inputs.attemptingRepel();",
+        "this.tank.inputs.deleted || !this.tank.inputs.attemptingShot() && (this.canRepel === false || !this.tank.inputs.attemptingRepel());");
+    replace("if (this.canControlDrones && inputs.attemptingRepel()) {",
+        "if (this.canRepel !== false && this.canControlDrones && inputs.attemptingRepel()) {");
     // Rocket drones are manual, regular drones still auto-replenish. Key E only sets left click.
     replace("this.attemptingShot = this.tank.inputs.attemptingShot();",
         "this.attemptingShot = this.definition.fireInput ? !!(this.tank.inputs.flags & this.definition.fireInput) : this.tank.inputs.attemptingShot();");
