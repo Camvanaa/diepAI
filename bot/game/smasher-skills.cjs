@@ -13,41 +13,35 @@ module.exports = function installSmasherSkills({ Entity, TankBody, tps }) {
     class SpikeEnergy {
         charge = 1;
         active = false;
-        emptyAt = null;
         mustRelease = false;
 
         stats(tank) {
-            const points = tank.cameraEntity.cameraData.values.statLevels.values;
-            this.duration = Math.round((1.25 + points[ACCELERATION] * 0.25) * tps);
-            this.cooldown = Math.max(0, 20 - 2 * points[HEALTH_REGEN]) * tps;
+            const points = tank.cameraEntity.cameraData.values.statLevels.values[ACCELERATION];
+            this.duration = Math.round((1 + points * 0.25) * tps);
             // The engine has just recomputed both values from the current build.
             if (this.active) {
                 tank.cameraEntity.cameraData.movementSpeed *= 1.3;
                 tank.damagePerTick *= 2;
             }
             for (const guard of tank.children) {
-                if (guard.radiansPerTick != null) guard.radiansPerTick = 0.17 * (this.active ? 1.3 : 1);
+                if (guard.radiansPerTick != null) guard.radiansPerTick = 0.17 * (this.active ? 1.5 : 1);
             }
             gauge(tank, ENERGY, this.charge);
         }
 
-        tick(tank, tick) {
+        tick(tank) {
             const held = !tank.inputs.deleted && tank.inputs.attemptingRepel();
             // Don't repeatedly consume the first tick of a new charge while held.
             if (!held) this.mustRelease = false;
             const active = held && !this.mustRelease && this.charge > 0;
             if (active) {
-                this.emptyAt = null;
                 this.charge -= 1 / this.duration;
                 if (this.charge < 1e-9) {
                     this.charge = 0;
-                    this.emptyAt = tick;
                     this.mustRelease = true;
                 }
-            } else if (this.emptyAt === null || tick - this.emptyAt > this.cooldown) {
-                this.emptyAt = null;
-                this.charge += 1 / (3 * tps);
-                if (this.charge >= 1 - 1e-9) this.charge = 1;
+            } else {
+                this.charge = Math.min(1, this.charge + 0.04 / tps);
             }
             if (active !== this.active) {
                 this.active = active;

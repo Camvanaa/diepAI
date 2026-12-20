@@ -1126,12 +1126,13 @@ test("Spike scales acceleration duration, speed, damage and all four guards with
         const angles = tank.children.map(g => g.positionData.values.angle);
         assert.equal(angles.length, 4);
         advance(RIGHT);
-        assert.ok(tank.children.every((g, i) => Math.abs(g.positionData.values.angle - angles[i] - 0.17 * 1.3) < 1e-6));
+        assert.ok(tank.children.every((g, i) => Math.abs(g.positionData.values.angle - angles[i] - 0.17 * 1.5) < 1e-6));
         tank.calculateStatData();
+        assert.ok(tank.children.every(g => g.radiansPerTick === 0.17 * 1.5));
         assert.equal(tank.damagePerTick, damage * 2);
         assert.ok(Math.abs(state.camera.movementSpeed - speed * 1.3) < 1e-5);
         assert.equal(state.camera.statNames[1], "Acceleration");
-        advance(RIGHT, Math.round((1.25 + 0.25 * points) * 25) - 1);
+        advance(RIGHT, Math.round((1 + 0.25 * points) * 25) - 1);
         assert.equal(tank.damagePerTick, damage * 2);
         assert.equal(state.getPlayer().healthFlags & 0xffc, 4);
         advance(RIGHT);
@@ -1144,7 +1145,7 @@ test("Spike scales acceleration duration, speed, damage and all four guards with
 test("Spike doubles contact damage on the first held tick, releases immediately and can reuse a partial charge", () => {
     const { game, tank, advance } = skillPlayer(51);
     const { tank: victim } = skillPlayer(0, game, 125);
-    tank.cameraEntity.setStat(1, 3); // 2s at full charge
+    tank.cameraEntity.setStat(1, 4); // 2s at full charge
     victim.regenPerTick = 0;
     const hp = victim.healthData.values.health;
     const base = tank.damagePerTick;
@@ -1153,46 +1154,48 @@ test("Spike doubles contact damage on the first held tick, releases immediately 
     victim.positionData.x = 850;
     advance(RIGHT, 24);
     assert.ok(Math.abs(tank.smasherSkill.charge - .5) < 1e-6);
-    advance(0, 25);
-    assert.equal(tank.damagePerTick, base);
-    assert.ok(Math.abs(tank.smasherSkill.charge - (.5 + 1 / 3)) < 1e-6);
-    advance(0, 12);
-    assert.ok(tank.smasherSkill.charge < 1);
     advance();
-    assert.equal(tank.smasherSkill.charge, 1);
+    assert.equal(tank.damagePerTick, base);
+    assert.ok(tank.children.every(g => g.radiansPerTick === 0.17));
+    assert.ok(Math.abs(tank.smasherSkill.charge - (.5 + .04 / 25)) < 1e-6);
+    advance(0, 24);
+    assert.ok(Math.abs(tank.smasherSkill.charge - .54) < 1e-6);
     advance(RIGHT);
     assert.equal(tank.damagePerTick, base * 2);
+    assert.ok(Math.abs(tank.smasherSkill.charge - .52) < 1e-6);
     tank.setTank(0);
     assert.equal(tank.damagePerTick, 5);
     assert.equal(tank.healthData.values.flags & 0xffc, 0);
     assert.equal(tank.cameraEntity.cameraData.statNames[1], "Reload");
 });
 
-test("Spike waits 20s minus 2s per Health Regen after exhaustion, then refills in exactly 3s", () => {
+test("Spike recharges immediately from empty at 4% per second at every Health Regen level", () => {
     for (let regen = 0; regen <= 10; regen++) {
-        const { game, tank, advance, state } = skillPlayer(51);
+        const { tank, advance, state } = skillPlayer(51);
         tank.cameraEntity.setStat(7, regen);
-        advance(RIGHT, 31);
-        const empty = game.tick;
-        const delay = (20 - 2 * regen) * 25;
+        advance(RIGHT, 25);
         assert.equal(tank.smasherSkill.charge, 0);
-        if (delay) {
-            game.tick = empty + delay - 1;
-            advance(RIGHT);
-            assert.equal(tank.smasherSkill.charge, 0);
-        }
         advance(RIGHT);
-        assert.ok(Math.abs(tank.smasherSkill.charge - 1 / 75) < 1e-6);
+        assert.ok(Math.abs(tank.smasherSkill.charge - .04 / 25) < 1e-6);
         assert.equal(tank.smasherSkill.active, false);
-        advance(0, 73);
-        assert.ok(tank.smasherSkill.charge < 1);
-        advance();
-        assert.equal(game.tick, empty + delay + 75);
-        assert.equal(state.getPlayer().healthFlags & 0xffc, 4 | (255 << 4));
-        assert.equal(tank.smasherSkill.charge, 1);
+        advance(0, 24);
+        assert.ok(Math.abs(tank.smasherSkill.charge - .04) < 1e-6);
+        assert.equal(state.getPlayer().healthFlags & 0xffc, 4 | (Math.round(.04 * 255) << 4));
         advance(RIGHT);
         assert.equal(tank.smasherSkill.active, true);
     }
+});
+
+test("Spike reaches full charge after 25 seconds (625 recovery ticks) and never exceeds it", () => {
+    const { tank, advance, state } = skillPlayer(51);
+    advance(RIGHT, 25);
+    advance(0, 624);
+    assert.ok(Math.abs(tank.smasherSkill.charge - .9984) < 1e-6);
+    advance();
+    assert.equal(tank.smasherSkill.charge, 1);
+    assert.equal(state.getPlayer().healthFlags & 0xffc, 4 | (255 << 4));
+    advance(0, 25);
+    assert.equal(tank.smasherSkill.charge, 1);
 });
 
 test("Mega Smasher stacks 15-second shields at current max HP and regen, absorbs first and caps at 100%", () => {
