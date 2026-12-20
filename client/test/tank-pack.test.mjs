@@ -95,7 +95,7 @@ function flameFixture(points = 7, durationPoints = 0, teamColor) {
     return { game, tank, victim, flames, hit, embers, hp, advance };
 }
 
-test("Flame Duration scales penetration from 14 HP and extends burns independently of Reload", () => {
+test("Flame Duration scales penetration from 2 HP and extends burns independently of Reload", () => {
     for (const reload of [0, 7]) for (let points = 0; points <= 7; points++) {
         const { tank, run, fired } = spawn(61);
         const camera = tank.cameraEntity;
@@ -108,8 +108,8 @@ test("Flame Duration scales penetration from 14 HP and extends burns independent
         const flames = fired();
         assert.equal(flames.length, 2);
         for (const shot of flames) {
-            assert.equal(shot.healthData.values.maxHealth, 14 + 10.5 * points);
-            assert.equal(shot.healthData.values.health, 14 + 10.5 * points);
+            assert.equal(shot.healthData.values.maxHealth, 2 + 1.5 * points);
+            assert.equal(shot.healthData.values.health, 2 + 1.5 * points);
             assert.equal(shot.burnDuration, (0.5 + 0.75 * points) * 25);
             assert.equal(shot.damagePerTick, 7);
             assert.ok(Math.abs(shot.burnDamage - 5.6) < 1e-6);
@@ -117,7 +117,7 @@ test("Flame Duration scales penetration from 14 HP and extends burns independent
     }
 });
 
-test("flames travel 50% farther from each muzzle and lose damage linearly with distance", () => {
+test("both flame barrels reach 1.2x the original range and lose damage linearly with distance", () => {
     function fly(id, speed, index) {
         const { game, tank, run, fired } = spawn(id);
         tank.cameraEntity.setStat(4, speed);
@@ -140,7 +140,7 @@ test("flames travel 50% farther from each muzzle and lose damage linearly with d
     }
     for (const speed of [0, 4, 7]) for (const index of [0, 1]) {
         const original = fly(-9, speed, index), live = fly(61, speed, index);
-        const range = original.distances.at(-1) * 1.5;
+        const range = original.distances.at(-1) * 1.2;
         assert.ok(original.damage.every(d => d === 1));
         assert.ok(Math.abs(live.distances[2] - 1) < 1e-6);
         assert.ok(Math.abs(live.distances.at(-1) - range) < 1e-6);
@@ -151,8 +151,8 @@ test("flames travel 50% farther from each muzzle and lose damage linearly with d
     }
 });
 
-test("a max-range flame hit deals 25% direct damage and still burns for 5.6", () => {
-    const { game, victim, flames, hp } = flameFixture();
+test("a fully upgraded max-range flame hit deals 25% direct damage and still burns for 5.6", () => {
+    const { game, victim, flames, hp } = flameFixture(7, 7);
     const shot = flames[0];
     for (let age = 0; age < 25; age++) {
         game.tick = shot.spawnTick + age;
@@ -181,8 +181,11 @@ test("both barrels burn at 20% of upgraded base damage for 0.5s plus 0.75s per F
         const health = hp(), original = victim.applyPhysics;
         tank.cameraEntity.setStat(2, 7 - points);
         tank.cameraEntity.setStat(3, 7 - durationPoints);
+        // A flame with less HP than the target's body damage only survives part of the collision.
+        const fraction = Math.min(1, shot.healthData.values.health / victim.damagePerTick);
+        assert.equal(shot.damagePerTick, base * 0.25);
         hit(shot);
-        assert.equal(health - hp(), base * 0.25);
+        assert.ok(Math.abs(health - hp() - base * 0.25 * fraction) < 1e-6);
         shot.destroy(false);
         const pulses = [];
         const duration = 0.5 + 0.75 * durationPoints;
@@ -280,8 +283,9 @@ test("a lethal burn credits the original shooter after the flame disappears", ()
     const { tank, victim, flames, hit, advance, embers, hp } = flameFixture();
     const kills = [];
     tank.onKill = (enemy, weapon) => kills.push([enemy, weapon]);
-    victim.healthData.health = 9;
+    victim.healthData.health = 8;
     hit();
+    assert.ok(hp() > 0);
     flames[0].destroy(false);
     for (let i = 0; i <= 13; i++) advance(i);
     assert.equal(hp(), 0);
@@ -817,6 +821,36 @@ test("Star extends only the left-click orbit by 10%, including the fixed offset"
         }
         const here = ammo.positionData.values;
         assert.ok(Math.abs(Math.hypot(here.x - x, here.y - y) - radius) < 0.01);
+    }
+});
+
+test("Blaster halves rocket launch speed and reduces fragment travel by 25% at every Bullet Speed level", t => {
+    t.mock.method(Math, "random", () => 0.5);
+    for (let level = 0; level <= 7; level++) {
+        const { game, tank, run, fired } = spawn(70);
+        tank.cameraEntity.setStat(4, level);
+        run(PRIMARY);
+        const rocket = fired()[0], accel = (20 + 3 * level) * 0.7;
+        assert.equal(rocket.baseSpeed, accel + 30 - 0.5);
+        assert.equal(rocket.baseAccel, accel * 0.3);
+        const { x, y } = rocket.positionData.values;
+        rocket.destroy();
+        const fragments = fired().filter(e => e instanceof Trap);
+        assert.equal(fragments.length, 10);
+        // The original burst starts at 100, then Trap adds its own impulse after one tick.
+        let speed = 100, distance = 0;
+        for (let age = 0; age < 37; age++) {
+            game.tick = rocket.spawnTick + age;
+            distance += speed;
+            speed *= 0.9;
+            if (age === 1) speed += accel / 2 + 30 - 0.5;
+            for (const trap of fragments) {
+                trap.applyPhysics();
+                trap.tick(game.tick);
+                const pos = trap.positionData.values;
+                assert.ok(Math.abs(Math.hypot(pos.x - x, pos.y - y) - distance * 0.75) < 1e-6);
+            }
+        }
     }
 });
 

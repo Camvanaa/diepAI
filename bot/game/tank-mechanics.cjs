@@ -518,7 +518,6 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         constructor(barrel, tank, definition, angle) {
             super(barrel, tank, definition, angle);
             this.baseAccel *= 0.3;
-            this.baseSpeed *= 2;
             this.lifeLength = barrel.definition.bullet.lifeLength * 88;
         }
         destroy(animate = true) {
@@ -526,7 +525,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             if (animate && this.hash && !this.deletionAnimation && Entity.exists(barrel) && alive(this.tank)) {
                 const original = barrel.definition;
                 const bullet = original.bullet;
-                const { sizeRatio, splitBulletCount, splitAngle } = bullet.splitParams;
+                const { sizeRatio, splitBulletCount, splitAngle, rangeFactor } = bullet.splitParams;
                 const { x, y, angle } = this.positionData.values;
                 barrel.definition = {
                     ...original,
@@ -545,7 +544,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
                         trap.positionData.values.x = x;
                         trap.positionData.values.y = y;
                         trap.physicsData.values.size *= 0.2;
-                        trap.addVelocity(aim, 100);
+                        // Scale both the burst impulse and Trap's launch impulse on the next tick.
+                        trap.addVelocity(aim, 100 * rangeFactor);
+                        trap.baseSpeed *= rangeFactor;
                     }
                 } finally { barrel.definition = original; }
                 animate = false;
