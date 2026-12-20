@@ -696,7 +696,7 @@ test("Plaguebringer halves carrier production and quarters poison launch rate at
     }
 });
 
-test("Plaguebringer only launches from anchored carriers while firing, with three shots per side", () => {
+test("Plaguebringer only launches from anchored carriers while firing, with four shots per side", () => {
     for (const level of [0, 7]) {
         const { tank, carriers, children, advance, fired } = plagueFixture(level);
         tank.inputs.mouse.set({ x: 500, y: 0 });
@@ -715,7 +715,7 @@ test("Plaguebringer only launches from anchored carriers while firing, with thre
             for (const child of children(d)) child.destroy(false);
         }
         advance(0, 10);
-        assert.equal(fired().length, 3, "paused with two rounds still in each barrel");
+        assert.equal(fired().length, 3, "paused with three rounds still in each barrel");
         advance(PRIMARY | RIGHT, 46);
         for (const [i, d] of carriers.entries()) {
             const { x, y, angle } = positions[i];
@@ -723,10 +723,10 @@ test("Plaguebringer only launches from anchored carriers while firing, with thre
             assert.equal(d.positionData.values.y, y);
             assert.equal(d.positionData.values.angle, angle);
             assert.equal(d.velocity.magnitude, 0);
-            assert.equal(children(d).length, 8);
+            assert.equal(children(d).length, 12);
             for (const gun of d.launchers) {
-                assert.equal(gun.launched, 3);
-                assert.equal(children(d).filter(child => child.launcher === gun).length, 2);
+                assert.equal(gun.launched, 4);
+                assert.equal(children(d).filter(child => child.launcher === gun).length, 3);
             }
         }
     }
@@ -736,7 +736,7 @@ test("Plaguebringer spends each carrier independently, releases its slot once an
     const { game, carriers: [first, second], children, advance, fired } = plagueFixture();
     advance(PRIMARY | RIGHT, 46);
     const brood = children(first);
-    assert.equal(brood.length, 12);
+    assert.equal(brood.length, 16);
     for (const d of brood.slice(1)) d.destroy();
     advance(PRIMARY | RIGHT, 8);
     assert.equal(children(first).length, 1);
@@ -746,7 +746,7 @@ test("Plaguebringer spends each carrier independently, releases its slot once an
     advance(RIGHT, 8);
     assert.ok(!first.hash && first.launchers.every(gun => !gun.hash && !gun.droneCount));
     assert.ok(second.hash && !second.deletionAnimation);
-    assert.equal(children(second).length, 12);
+    assert.equal(children(second).length, 16);
     assert.equal(first.barrelEntity.droneCount, 0);
     advance(RIGHT, 271 - game.tick);
     const replacement = fired().find(d => !d.launcher && d.barrelEntity === first.barrelEntity);
@@ -790,19 +790,19 @@ test("poison drones use left-click and autonomous aiming without right-click rep
     assert.equal(fired().length, 0);
 });
 
-test("only the poison drone has 0.1 outgoing push and it still takes full knockback", () => {
+test("poison drones have 1 outgoing push and take full knockback while carriers keep 4 push", () => {
     const { game, carriers: [carrier], children, advance } = plagueFixture(7);
     advance(RIGHT | PRIMARY);
     const [drone] = children(carrier);
     const { tank: target } = spawn(0, game);
     assert.equal(carrier.physicsData.values.pushFactor, 4);
-    assert.equal(drone.physicsData.values.pushFactor, 0.1);
+    assert.equal(drone.physicsData.values.pushFactor, 1);
     assert.equal(drone.physicsData.values.absorbtionFactor, 1);
     target.positionData.x = drone.positionData.values.x + 10;
     drone.velocity.set({ x: 0, y: 0 });
     target.receiveKnockback(drone);
     drone.receiveKnockback(target);
-    assert.ok(Math.abs(target.velocity.magnitude - 0.1) < 1e-6);
+    assert.ok(Math.abs(target.velocity.magnitude - 1) < 1e-6);
     assert.ok(Math.abs(drone.velocity.magnitude - target.physicsData.values.pushFactor) < 1e-6);
 });
 

@@ -362,7 +362,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         isTrapezoid: true,
         trapezoidDirection: 0,
         addon: null,
-        droneCount: 3,
+        droneCount: 4,
         canControlDrones: true,
         bullet: {
             type: "poisondrone",
@@ -373,7 +373,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             lifeLength: -1,
             sizeRatio: 1 / launcherScale, // Keep drone size independent of the narrower muzzle.
             absorbtionFactor: 1,
-            pushFactor: 0.1,
+            pushFactor: 1,
             poisonDamage: 0.0015,
             poisonDuration: 30,
         },

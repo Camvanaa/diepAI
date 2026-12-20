@@ -2188,7 +2188,7 @@
     {
         "id": 72,
         "name": "Plaguebringer",
-        "upgradeMessage": "Right click to anchor carriers. Hold fire or toggle E to launch 3 poison drones per barrel. Release fire to let drones hunt.",
+        "upgradeMessage": "Right click to anchor carriers. Hold fire or toggle E to launch 4 poison drones per barrel. Release fire to let drones hunt.",
         "levelRequirement": 45,
         "upgrades": [],
         "flags": {
