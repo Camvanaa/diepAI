@@ -1608,7 +1608,7 @@ test("Glider is a level 45 Sandbox upgrade only from Destroyer, including the wi
     assert.equal(tank.barrels[0].definition.trapezoidDirection, Math.PI);
 });
 
-test("Skimmer, Rocketeer and Glider share reload but keep distinct projectile stats at every upgrade", () => {
+test("Glider has 4 main reload, Skimmer and Rocketeer keep 3.5 and all three retain their own projectile stats", () => {
     for (const id of [54, 55, 75]) for (let points = 0; points <= 7; points++) {
         const { tank, game, run, fired } = spawn(id);
         for (const stat of [1, 2, 3, 4]) tank.cameraEntity.setStat(stat, points);
@@ -1616,7 +1616,7 @@ test("Skimmer, Rocketeer and Glider share reload but keep distinct projectile st
         run(PRIMARY);
         const main = tank.barrels[0], missile = fired()[0];
         const hp = 2 + 1.5 * points, damage = 7 + 3 * points;
-        assert.equal(main.shootCycle.reloadTime, tank.reloadTime * 3.5);
+        assert.equal(main.shootCycle.reloadTime, tank.reloadTime * (id === 75 ? 4 : 3.5));
         assert.equal(main.definition.recoil, 3);
         assert.equal(missile.healthData.values.maxHealth, hp * (id === 55 ? 8 : 4));
         assert.equal(missile.damagePerTick, damage);
@@ -1677,22 +1677,54 @@ test("Glider fires symmetric rear pairs that propel the missile and expire indep
     assert.ok(!missile.hash && !shots().length);
 });
 
-test("Blaster sends a hexagon and a non-colliding red center that disappears on detonation", () => {
+test("Blaster sends a 15% smaller round shell with three fins, three seams and a dark red center", () => {
     const { game, tank, state, advance } = skillPlayer(70);
     advance(PRIMARY);
     const rocket = game.entities.inner.find(e => e instanceof Bullet && e.tank === tank);
-    assert.equal(rocket.physicsData.values.sides, 6);
-    assert.equal(rocket.children.length, 1);
-    assert.equal(rocket.children[0].isPhysical, false);
+    const radius = tank.barrels[0].physicsData.values.width / 2 * 0.85;
+    assert.equal(rocket.physicsData.values.size, radius);
+    assert.equal(rocket.physicsData.values.sides, 1);
+    assert.equal(rocket.children.length, 7);
+    assert.ok(rocket.children.every(child => !child.isPhysical));
     advance(); // The next spatial query includes the new projectile.
-    const shell = state.entityList.find(e => e.sides === 6 && e.ownerKey === state.getPlayer().key);
-    const dot = state.entityList.find(e => e.parentKey === shell.key && e.color === 4);
+    const shell = state.entityList.find(e => e.sides === 1 && e.ownerKey === state.getPlayer().key);
+    assert.equal(shell.size, Math.fround(radius));
+    assert.equal(shell.color, state.getPlayer().color);
+    const parts = state.entityList.filter(e => e.parentKey === shell.key);
+    const fins = parts.filter(e => e.sides === 2 && !(e.styleFlags & 64));
+    const seams = parts.filter(e => e.sides === 2 && (e.styleFlags & 64));
+    assert.equal(fins.length, 3);
+    assert.equal(seams.length, 3);
+    for (const [i, fin] of fins.entries()) {
+        assert.ok(Math.abs(fin.angle - i * Math.PI * 2 / 3) < 0.02);
+        assert.ok(Math.hypot(fin.x, fin.y) + fin.size / 2 > shell.size);
+        assert.ok(seams.some(s => s.angle === fin.angle && s.width < fin.width));
+        assert.equal(fin.color, 23);
+    }
+    const dot = parts.find(e => e.color === 22);
     assert.equal(dot.sides, 1);
     assert.equal(dot.x, 0);
     assert.equal(dot.y, 0);
     assert.ok(dot.styleFlags & 64);
+    // The native client reuses the discarded objects for the new traps.
+    const shellKeys = [shell.key, ...parts.map(part => part.key)];
     advance(RIGHT);
-    assert.ok(!state.entities.has(dot.key));
+    advance();
+    assert.ok(shellKeys.every(key => !state.entities.has(key)));
+    assert.equal(state.entityList.filter(e => e.sides === 3 && e.ownerKey === state.getPlayer().key).length, 24);
+});
+
+test("Blaster also removes all shell parts and releases 24 traps on natural expiry", t => {
+    t.mock.method(Math, "random", () => 0.5);
+    const { game, tank, advance } = skillPlayer(70);
+    advance(PRIMARY);
+    const rocket = game.entities.inner.find(e => e instanceof Bullet && e.tank === tank);
+    const parts = [...rocket.children];
+    advance(0, 87);
+    assert.ok(rocket.hash && parts.every(e => e.hash));
+    advance();
+    assert.ok(!rocket.hash && parts.every(e => !e.hash));
+    assert.equal(game.entities.inner.filter(e => e instanceof Trap && e.tank === tank).length, 24);
 });
 
 test("Blaster fragments keep the staggered hexagons through real collision and movement ticks", t => {
@@ -1767,7 +1799,7 @@ test("Blaster rockets born on the click wait for a new press, including a fast r
     assert.ok(fired().every(e => e instanceof Trap && e.positionData.values.x === x && e.positionData.values.y === y));
 });
 
-test("Blaster preserves launch speed and shortens the outer reach by another 10% at every Bullet Speed level", t => {
+test("Blaster keeps launch speed and reaches 90% of the previous 0.675 range at every Bullet Speed level", t => {
     t.mock.method(Math, "random", () => 0.5);
     for (let level = 0; level <= 7; level++) {
         const { game, tank, run, fired } = spawn(70);
@@ -1792,7 +1824,7 @@ test("Blaster preserves launch speed and shortens the outer reach by another 10%
                 trap.tick(game.tick);
                 const pos = trap.positionData.values;
                 const radius = [48, 75, 104, 128][Math.floor(index / 6)] / 128;
-                assert.ok(Math.abs(Math.hypot(pos.x - x, pos.y - y) - distance * 0.75 * 0.9 * radius) < 1e-6);
+                assert.ok(Math.abs(Math.hypot(pos.x - x, pos.y - y) - distance * 0.675 * 0.9 * radius) < 1e-6);
             }
         }
     }

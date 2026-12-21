@@ -9,11 +9,14 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     const HIDDEN_HEALTHBAR = 1, ALWAYS_SHOW_HEALTHBAR = 2; // HealthFlags in the Native client.
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
-    const EMBER = 21;
+    const TAU = 2 * Math.PI;
+    const EMBER = 21, BLASTER_CORE = 22, BLASTER_FIN = 23;
     const EMBER_SCALES = [1, 0.6, 0.8, 0.45];
     ColorsHexCode[FROST] = 0xa5f2f3;
     ColorsHexCode[POISON_GLOW] = 0x95ff2e;
     ColorsHexCode[EMBER] = 0xff852e;
+    ColorsHexCode[BLASTER_CORE] = 0xd32b34;
+    ColorsHexCode[BLASTER_FIN] = 0x253942;
 
     class MegaSmasherArmor extends Addon {
         constructor(owner) {
@@ -662,20 +665,47 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
     }
 
-    const RED = 4, ABOVE_PARENT = 1 << 6;
+    const ABOVE_PARENT = 1 << 6;
+    // Both clients draw these as children of the round, team-colored projectile.
+    // Only the parent participates in collisions.
+    function addBlasterShell(rocket) {
+        const radius = rocket.physicsData.values.size;
+        function strip(angle, distance, length, width, above) {
+            const part = new ObjectEntity(rocket.game);
+            part.setParent(rocket);
+            const pose = part.positionData.values;
+            pose.angle = angle;
+            pose.x = Math.cos(angle) * distance * radius;
+            pose.y = Math.sin(angle) * distance * radius;
+            part.physicsData.values.sides = 2;
+            part.physicsData.values.size = length * radius;
+            part.physicsData.values.width = width * radius;
+            part.styleData.values.flags = VISIBLE | NO_DAMAGE_FLASH | (above ? ABOVE_PARENT : 0);
+            part.styleData.values.color = BLASTER_FIN;
+            part.styleData.values.borderWidth = above ? 0 : radius * 0.09;
+            part.styleData.values.opacity = above ? 0.7 : 1;
+        }
+        for (let i = 0; i < 3; i++) {
+            const angle = i * TAU / 3;
+            strip(angle, 0.94, 0.72, 0.86, false); // Fins behind the shell
+            strip(angle, 0.50, 1, 0.09, true);     // Seams meeting at the fuse
+        }
+        const dot = new ObjectEntity(rocket.game);
+        dot.setParent(rocket);
+        dot.physicsData.values.sides = 1;
+        dot.physicsData.values.size = radius * 0.24;
+        dot.styleData.values.flags = VISIBLE | ABOVE_PARENT | NO_DAMAGE_FLASH;
+        dot.styleData.values.color = BLASTER_CORE;
+        dot.styleData.values.borderWidth = radius * 0.09;
+    }
+
     class TrapRocket extends Bullet {
         constructor(barrel, tank, definition, angle) {
             super(barrel, tank, definition, angle);
             this.baseAccel *= 0.3;
             this.lifeLength = barrel.definition.bullet.lifeLength * 88;
             this.rightHeld = tank.inputs.attemptingRepel();
-            const dot = new ObjectEntity(this.game);
-            dot.setParent(this);
-            dot.physicsData.values.sides = 1;
-            dot.physicsData.values.size = this.physicsData.values.size * 0.3;
-            dot.styleData.values.flags = VISIBLE | ABOVE_PARENT | NO_DAMAGE_FLASH;
-            dot.styleData.values.color = RED;
-            dot.styleData.values.borderWidth = 3;
+            addBlasterShell(this);
         }
         tick(tick) {
             if (tick > this.spawnTick && !this.deletionAnimation && rightPressed(this)) {
@@ -696,6 +726,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
                     bullet: {
                         ...bullet,
                         type: "trap",
+                        sizeRatio: 1, // Keep the fragments at their original barrel-relative size.
                         damage: bullet.damage * sizeRatio,
                         health: bullet.health * sizeRatio,
                         lifeLength: bullet.lifeLength * 0.5,
@@ -729,7 +760,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     // Damage and Max Health point gives the body; the ring turns with the movement speed.
     const BODY_DAMAGE = 5, MAX_HEALTH = 6, HEALTH_REGEN = 7;
     const NO_OWN_TEAM_COLLISION = 8, CAN_ESCAPE_ARENA = 256;
-    const TAU = 2 * Math.PI, RING_PADDING = 55 * Math.SQRT1_2;
+    const RING_PADDING = 55 * Math.SQRT1_2;
     const rings = new WeakMap();
     const ringOf = (tank) => {
         let ring = rings.get(tank);

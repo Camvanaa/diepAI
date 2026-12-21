@@ -2000,7 +2000,7 @@
                 "addon": null,
                 "bullet": {
                     "type": "rpg",
-                    "sizeRatio": 1,
+                    "sizeRatio": 0.85,
                     "health": 2,
                     "damage": 2,
                     "speed": 0.7,
@@ -2008,7 +2008,7 @@
                     "lifeLength": 1,
                     "absorbtionFactor": 0.1,
                     "splitParams": {
-                        "rangeFactor": 0.675,
+                        "rangeFactor": 0.6075,
                         "sizeRatio": 0.5,
                         "rings": [
                             {
@@ -2033,7 +2033,7 @@
                             }
                         ]
                     },
-                    "sides": 6
+                    "sides": 1
                 }
             }
         ],
@@ -2561,7 +2561,7 @@
                 "size": 80,
                 "width": 56,
                 "delay": 0,
-                "reload": 3.5,
+                "reload": 4,
                 "recoil": 3,
                 "isTrapezoid": true,
                 "trapezoidDirection": 3.141592653589793,
