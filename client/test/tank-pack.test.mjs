@@ -1695,6 +1695,10 @@ test("Blaster sends a 15% smaller round shell with three fins, three seams and a
     const seams = parts.filter(e => e.sides === 2 && (e.styleFlags & 64));
     assert.equal(fins.length, 3);
     assert.equal(seams.length, 3);
+    for (const seam of seams) {
+        assert.equal(seam.width, shell.borderWidth);
+        assert.equal(seam.borderWidth, 0);
+    }
     for (const [i, fin] of fins.entries()) {
         assert.ok(Math.abs(fin.angle - i * Math.PI * 2 / 3) < 0.02);
         assert.ok(Math.hypot(fin.x, fin.y) + fin.size / 2 > shell.size);

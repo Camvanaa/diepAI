@@ -679,7 +679,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             pose.y = Math.sin(angle) * distance * radius;
             part.physicsData.values.sides = 2;
             part.physicsData.values.size = length * radius;
-            part.physicsData.values.width = width * radius;
+            part.physicsData.values.width = width;
             part.styleData.values.flags = VISIBLE | NO_DAMAGE_FLASH | (above ? ABOVE_PARENT : 0);
             part.styleData.values.color = BLASTER_FIN;
             part.styleData.values.borderWidth = above ? 0 : radius * 0.09;
@@ -687,8 +687,8 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
         for (let i = 0; i < 3; i++) {
             const angle = i * TAU / 3;
-            strip(angle, 0.94, 0.72, 0.86, false); // Fins behind the shell
-            strip(angle, 0.50, 1, 0.09, true);     // Seams meeting at the fuse
+            strip(angle, 0.94, 0.72, radius * 0.86, false); // Fins behind the shell
+            strip(angle, 0.50, 1, rocket.styleData.values.borderWidth, true);
         }
         const dot = new ObjectEntity(rocket.game);
         dot.setParent(rocket);
