@@ -109,22 +109,29 @@ test('only newly captured Star triangles shrink and they keep their full opacity
     assert.equal(claim.renderSize, size);
 });
 
-test('nearby cloaked Landmine draws only one faint stroke for both guards and the body', () => {
+test('cloaked Landmine composites its filled body and both guards once at the viewer opacity', t => {
     const { shape, renderer, state } = entityScene(readFixture('wasm-flash'));
     const tank = shape(100, 3, 4, 0, 0, 1, 0, 1 | (1 << 8), { opacity: 0.175 });
-    for (const id of [4, 5]) shape(100, id, 2, 0, 0, 0, 3, 1, { sides: 6, angle: id });
-    const strokes = [];
-    let guards = 0, circles = 0;
+    for (const id of [4, 5]) shape(100, id, 0, 0, 0, 0, 3, 1, { sides: 6, angle: id });
+    const fills = [], blits = [];
+    const layer = {
+        setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, arc() {}, stroke() {},
+        fill() { fills.push([this.fillStyle, this.globalAlpha]); },
+    };
+    const previous = globalThis.document;
+    t.after(() => { if (previous) globalThis.document = previous; else delete globalThis.document; });
+    globalThis.document = { createElement: () => layer.canvas = { getContext: () => layer } };
     const ctx = {
-        setTransform() {}, fillRect() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
-        closePath() { guards++; }, arc() { circles++; },
-        fill() { assert.fail('cloak should not have a fill'); },
-        stroke() { strokes.push(this.globalAlpha); },
+        setTransform() {}, fillRect() {},
+        drawImage(canvas) { assert.equal(canvas, layer.canvas); blits.push(this.globalAlpha); },
     };
     renderer.render(ctx, state, 1920, 1080, 1, 200, DT / 1000);
-    assert.deepEqual(strokes, [Math.fround(tank.opacity)]);
-    assert.equal(guards, 2);
-    assert.equal(circles, 1);
+    assert.deepEqual(fills, [['#555555', 1], ['#555555', 1], ['#b43a3f', 1], ['#f14e54', 1]]);
+    assert.deepEqual(blits, [Math.fround(tank.opacity)]);
+    tank.updateOpacity(.2625, 200);
+    for (const now of [250, 300]) renderer.render(ctx, state, 1920, 1080, 1, now, DT / 1000);
+    assert.ok(blits[0] < blits[1] && blits[1] < blits[2]);
+    assert.equal(blits[2], Math.fround(.2625));
 });
 
 test('the slow dims the flagged body in both player and enemy views, preserving damage flashes and the shared team color', () => {

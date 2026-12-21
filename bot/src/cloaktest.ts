@@ -158,7 +158,21 @@ test("Manager drones fade in over 2s independently of the owner's cloak", () => 
     assert.equal(enemy.state.entities.has(bodyKey), false);
 });
 
-test("real camera packets disclose the outline per enemy and update when only the viewer moves", () => {
+test("Landmine fades over two seconds to 25% for its driver and to the distance floor for each enemy", () => {
+    const { player, frame, body, state } = fixture();
+    const near = player(300), far = player(660);
+    const key = body.hash * 0x10000 + body.id;
+    for (let age = 0; age <= 2 * tps; age++) {
+        frame(1 + age, age === 0 ? right : 0);
+        const opacity = 1 - age / (2 * tps);
+        assert.equal(state.entities.get(key)?.opacity, Math.fround(0.25 + 0.75 * opacity));
+        assert.equal(near.state.entities.get(key)?.opacity, Math.fround(opacity + (1 - opacity) * 0.175));
+        if (age < 2 * tps) assert.equal(far.state.entities.get(key)?.opacity, Math.fround(opacity));
+        else assert.equal(far.state.entities.has(key), false);
+    }
+});
+
+test("real camera packets update Landmine opacity when only the viewer moves", () => {
     assert.equal(StyleFlags.landmineOutline, LANDMINE_OUTLINE);
     const { player, frame, body, state } = fixture();
     const near = player(300), far = player(610), ally = player(200);
@@ -167,16 +181,16 @@ test("real camera packets disclose the outline per enemy and update when only th
     frame(1);
     assert.equal(far.state.entities.get(key)?.opacity, 1);
     frame(1 + 2 * tps);
-    const outline = near.state.entities.get(key)!;
-    assert.ok(outline.styleFlags & LANDMINE_OUTLINE);
-    assert.equal(outline.opacity, Math.fround(0.175));
+    const visible = near.state.entities.get(key)!;
+    assert.ok(visible.styleFlags & LANDMINE_OUTLINE);
+    assert.equal(visible.opacity, Math.fround(0.175));
     assert.equal(far.state.entities.has(key), false);
     assert.equal(ally.state.entities.has(key), false);
     assert.equal(state.entities.get(key)?.opacity, 0.25);
     near.body.positionData.x = 150;
     far.body.positionData.x = 450;
     frame(52);
-    assert.equal(outline.opacity, Math.fround(0.2625));
+    assert.equal(visible.opacity, Math.fround(0.2625));
     assert.equal(far.state.entities.get(key)?.opacity, Math.fround(0.0875));
     near.body.positionData.x = 600;
     frame(53);
@@ -200,7 +214,7 @@ test("policy observations follow the same detection radius", () => {
     assert.equal(observe().enemy, body);
 });
 
-test("auto aim drops on activation, ignores visible Landmine outlines and resumes on reveal", () => {
+test("auto aim drops on activation, ignores translucent Landmines and resumes on reveal", () => {
     const { game, body, player, tick } = fixture();
     const owner = player(650).body;
     const ai = new AI(owner);

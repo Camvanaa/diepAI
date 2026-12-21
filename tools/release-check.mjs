@@ -101,7 +101,8 @@ if (frontend) {
     const html = await (await get("/", frontend)).text();
     assert(html.includes("#arena-hud"), "DOM HUD style missing");
     const app = await (await get("/app.js", frontend)).text();
-    assert(app.includes("drawMinimapView") && app.includes("drawLandmineOutline"), "integrated client missing");
+    assert(app.includes("drawMinimapView") && app.includes("drawLandmine") && app.includes("evalGaugeFill")
+        && !app.includes("drawLandmineOutline"), "integrated client missing");
     for (const path of ["/mix/", "/static/", "/mix/config.js", "/loader.js"]) await get(path, frontend);
 }
 console.log(`PASS ${site}: 75 tanks, Sandbox-only Star, Glider and Harasser, NGs1 default (${defaults} rooms), unchanged model library${site === "sh" ? ", chat/Spec preserved" : ""}${frontend ? ", Native/mix/WASM HTTP checks" : ""}`);

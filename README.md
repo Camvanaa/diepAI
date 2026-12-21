@@ -25,9 +25,9 @@ In a second terminal, run `node client/dev-proxy.mjs 18186 18196`, then open <ht
 
 Click the **right mouse button** once to cloak and again to cancel. Native also accepts a tap of **Shift**. Landmine fades out over 2 seconds and Stalker within 1.5 seconds. Both tanks can move during the fade, which counts toward the duration. Each reveal starts a **30-second cooldown**. Click again after the cooldown to activate a new cloak.
 
-**Landmine** (from Smasher) gains **1.2× movement speed** immediately and can cloak for **20 seconds**. Taking more than 20% of its starting maximum HP in cumulative damage ends the cloak. Healing does not reset the damage counter. Once fully cloaked, enemies within 600 world units see a faint outline that gets clearer up close. Native hides enemy nameplates and health bars on that outline. Legacy clients draw a translucent tank at the same opacity.
+**Landmine** (from Smasher) gains **1.2× movement speed** immediately and can cloak for **20 seconds**. Taking more than 20% of its starting maximum HP in cumulative damage ends the cloak. Healing does not reset the damage counter. The driver sees the entire tank fade to 25% opacity. Enemies within 600 world units see the body and both guards fade together to an opacity of 35% at zero distance, 17.5% at 300 and zero at 600. Native hides the nameplate and health bar from enemies once the fade ends.
 
-From the start of the fade, Native shows a miniature Landmine above each threatened enemy within 600 units. Everyone who can see that player can see the warning. The closer the nearest cloaked Landmine, the clearer the icon.
+From the start of the fade, Native shows a miniature Landmine above each threatened enemy within 720 units. Everyone who can see that player can see the warning. The closer the nearest cloaked Landmine, the clearer the icon.
 
 **Stalker** (from Assassin) can cloak for up to **20 seconds** at **70% of normal speed**, starting on the first tick of the fade. Taking damage still costs HP but never breaks the cloak. Fully cloaked Stalkers stay hidden even up close. The first **three bullets** fired during each cloak, including during the fade, deal **1.5× normal damage**. The third shot reveals the Stalker immediately. The damage bonus stays with each bullet in flight. Misses count, and holding fire during reload uses no extra shots.
 
@@ -73,7 +73,7 @@ To edit a Sandbox tank, search for its name in [SandboxTankDefinitions.json](bot
 
 In Native, press **N** to break all current turret and drone locks and turn off automatic targeting. Press **N** again to resume. Manual aiming, steering, repulsion and drone production still work. The switch stays set during chat and resets on death or reconnect.
 
-Turrets and drones now have **10% more targeting range** (1,700 to 1,870 for turrets and 900 to 990 for standard drones). Only Auto 3 and Auto 5 gain another 25% range (2,337.5), with 10% longer barrels and 1.25× bullet speed. Within their firing arcs they prioritize visible enemy players over shapes. A valid player lock stays stable. Cloaking breaks it immediately, including during the fade and while a nearby Landmine outline is visible. Drones lead moving targets and account for their own drift.
+Turrets and drones now have **10% more targeting range** (1,700 to 1,870 for turrets and 900 to 990 for standard drones). Only Auto 3 and Auto 5 gain another 25% range (2,337.5), with 10% longer barrels and 1.25× bullet speed. Within their firing arcs they prioritize visible enemy players over shapes. A valid player lock stays stable. Cloaking breaks it immediately, including during the fade and while a nearby Landmine is translucent. Drones lead moving targets and account for their own drift.
 
 Rebuild the patched server and Native client together, then refresh open tabs. Run `node bot/build.mjs --live` and `node --test bot/out/cloaktest.js client/test/tank-pack.test.mjs client/test/render-entity.test.mjs` for model-free checks.
 

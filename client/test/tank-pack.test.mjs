@@ -1154,7 +1154,7 @@ for (const id of [39, 50, 12, 25, 52]) {
     });
 }
 
-test("drones and turrets drop all three cloaks immediately, through fading and outlines", () => {
+test("drones and turrets drop all three cloaks immediately, through fading and partial visibility", () => {
     for (const id of [12, 41]) for (const type of [21, 26, 38]) {
         const { game, player, scan, ai } = targetingFixture(id);
         const enemy = player(350, type);
@@ -1486,23 +1486,30 @@ test("a shield counts toward lethal collision limits and excess damage still gra
 });
 
 test("Landmine marks the threatened enemy for nearby cameras, scales with the nearest cloak and clears on reveal", () => {
-    const { game, tank: mine, advance, state: driver } = skillPlayer(38, undefined, 600);
+    const { game, tank: mine, advance, state: driver } = skillPlayer(38, undefined, 720);
     const { tank: target, state: own } = skillPlayer(51, game, 0);
     const { tank: ally, state: observer } = skillPlayer(0, game, 230);
     ally.positionData.y = 280;
     ally.relationsData.team = mine.relationsData.values.team;
-    const { tank: other } = skillPlayer(38, game, -450);
+    const { tank: other } = skillPlayer(38, game, -540);
     other.relationsData.team = mine.relationsData.values.team;
     const warning = e => (e.healthFlags >>> 12) & 255;
     advance(RIGHT);
     assert.equal(warning(own.getPlayer()), 0);
-    mine.positionData.x = 450;
+    mine.positionData.x = 719;
+    advance();
+    assert.equal(warning(own.getPlayer()), 1);
+    mine.positionData.x = 660;
+    advance(0, 50);
+    assert.equal(warning(own.getPlayer()), 22);
+    assert.ok(!own.entities.has(driver.getPlayer().key), "the warning extends beyond the 600-unit visibility radius");
+    mine.positionData.x = 540;
     advance();
     const key = own.getPlayer().key;
     assert.equal(warning(own.getPlayer()), 64);
     assert.equal(warning(observer.getPlayer()), 0);
-    mine.positionData.x = 300;
-    advance(0, 50);
+    mine.positionData.x = 360;
+    advance();
     for (const view of [own, driver, observer]) {
         const visible = view.entities.get(key);
         assert.equal(warning(visible), 128);
