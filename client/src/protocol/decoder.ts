@@ -173,7 +173,7 @@ function decodeUpdate(r: PacketReader, ent: ClientEntity, tick: number, now: num
                 ent.teamFlags = r.vu();
                 break;
             case 12:
-                ent.healthFlags = r.vu();
+                ent.updateHealthFlags(r.vu(), now);
                 break;
             case 13: {
                 let idx = -1;

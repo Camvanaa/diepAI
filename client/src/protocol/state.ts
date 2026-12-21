@@ -3,6 +3,7 @@ import {
     CameraFlags,
     ColorId,
     ComponentBit,
+    HealthFlags,
     StyleFlags,
 } from "./constants";
 
@@ -16,6 +17,7 @@ export interface NotificationItem {
 
 export const NOTIFICATION_FADE_MS = 300;
 const MAX_NOTIFICATIONS = 64;
+const SHIELD_GAIN_MS = 250;
 const INTERP_MS = 100.0; // Official diep.io WASM interpolation window (Func 403 / Func 55 / Func 200)
 const PI = Math.PI;
 const PI2 = Math.PI * 2;
@@ -26,6 +28,10 @@ function clamp01(v: number): number {
 
 function smoothstep(t: number): number {
     return t * t * (3.0 - 2.0 * t);
+}
+
+function gaugeFill(flags: number): number {
+    return ((flags & HealthFlags.gaugeFill) >>> 4) / 255;
 }
 
 function sampleFloat(prev: number, value: number, start: number, now: number): number {
@@ -163,6 +169,8 @@ export class ClientEntity {
     public ihMs = -1;
     private maxHealthPrev = 1;
     private maxHealthMs = -1;
+    private shieldGain = 0;
+    private shieldGainMs = -1;
     private scorePrev = 0;
     private scoreMs = -1;
     public ibPrev = 7.5;
@@ -293,6 +301,8 @@ export class ClientEntity {
         this.ihMs = -1;
         this.maxHealthPrev = 1;
         this.maxHealthMs = -1;
+        this.shieldGain = 0;
+        this.shieldGainMs = -1;
         this.scorePrev = 0;
         this.scoreMs = -1;
         this.ibPrev = 7.5;
@@ -404,6 +414,26 @@ export class ClientEntity {
         }
         this.opacity = val;
         this.ioMs = now;
+    }
+
+    public updateHealthFlags(flags: number, now: number): void {
+        // Only animate increases on an existing shield. Other bits (e.g. a
+        // Landmine warning) can change without restarting the animation.
+        if (!(flags & this.healthFlags & HealthFlags.megaShield)) {
+            this.shieldGainMs = -1;
+        } else if (gaugeFill(flags) > gaugeFill(this.healthFlags)) {
+            this.shieldGain = gaugeFill(flags) - this.evalGaugeFill(now);
+            this.shieldGainMs = now;
+        }
+        this.healthFlags = flags;
+    }
+
+    public evalGaugeFill(now: number): number {
+        const fill = gaugeFill(this.healthFlags);
+        if (this.shieldGainMs < 0 || now >= this.shieldGainMs + SHIELD_GAIN_MS) return fill;
+        const t = clamp01((now - this.shieldGainMs) / SHIELD_GAIN_MS);
+        // Subtract just the unshown gain so hits reduce the visible bar immediately.
+        return Math.max(0, fill - this.shieldGain * (1 - smoothstep(t)));
     }
 
     public updateHealth(val: number, now: number): void {

@@ -145,7 +145,7 @@ export class EntityOverlays {
             const x0 = this.project(left, scale, originX);
             ctx.globalAlpha = alpha;
             if (gauge && e.health > 0) {
-                const fill = ((e.healthFlags & HealthFlags.gaugeFill) >>> 4) / 255;
+                const fill = e.evalGaugeFill(now);
                 const barY = sy - 18 * scale;
                 const color = gauge === HealthFlags.spikeEnergy ? ENERGY_COLOR : SHIELD_COLOR;
                 segment(ctx, this.palette.healthBarBg, 12 * scale, x0, this.project(e.worldX + half, scale, originX), barY);

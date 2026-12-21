@@ -212,6 +212,53 @@ test('Spike and Mega Smasher gauges align above HP, reflect remaining charge and
     assert.ok(draw(0, 310).every(row => row[1] !== 'ff4747' && row[1] !== '83dfff'));
 });
 
+test('each Mega Smasher shield gain fills over 250 ms and hits still drain the visible bar immediately', () => {
+    const state = new WorldState(), draws = [], ctx = traceContext(draws);
+    const renderer = new WorldRenderer(new ColorPalette(), new TextCache());
+    renderer.config.showGrid = false;
+    const mask = (1 << 3) | (1 << 4) | (1 << 10) | (1 << 11);
+    const tank = state.acquireEntity(key(3), mask, 1, 100);
+    Object.assign(tank, { sides: 1, size: 75, health: 100, maxHealth: 100, healthFlags: 8 });
+    tank.initInterp(100);
+    const writer = new PacketWriter();
+    let tick = 1;
+    const receive = (now, fill, extra = 0) => {
+        const w = writer.reset().u8(0).vu(++tick).vu(0).vu(1).vu(1).vu(3).u8(0).u8(1);
+        decodePacket(w.vu(13 ^ 1).vu(8 | (fill << 4) | extra).vu(1).viewBytes(), state, now);
+    };
+    function checkBar(now, expected) {
+        draws.length = 0;
+        renderer.render(ctx, state, 960, 540, 1, now, DT / 1000);
+        const track = draws.find(row => row[1] === '555555');
+        const bar = draws.find(row => row[1] === '83dfff');
+        const amount = bar ? 255 * (bar[6] - bar[4]) / (track[6] - track[4]) : 0;
+        assert.ok(Math.abs(amount - expected) < .001, `at ${now}ms expected ${expected}, got ${amount}`);
+    }
+    receive(200, 80);
+    checkBar(200, 0);
+    checkBar(262.5, 12.5);
+    receive(300, 80, 100 << 12); // A Landmine warning must not restart the fill.
+    checkBar(325, 40);
+    checkBar(450, 80);
+    receive(15200, 160);
+    checkBar(15200, 80);
+    checkBar(15325, 120);
+    receive(15325, 140);
+    checkBar(15325, 100);
+    checkBar(15450, 140);
+    receive(15500, 0);
+    checkBar(15500, 0);
+    receive(30200, 80);
+    tank.updateHealthFlags(4 | (255 << 4), 30220);
+    assert.equal(tank.evalGaugeFill(30220), 1, 'Spike energy stays instantaneous');
+    tank.updateHealthFlags(8, 30230);
+    receive(30240, 80);
+    state.deleteEntity(tank.key);
+    const next = state.acquireEntity(key(4), mask, tick + 1, 30260);
+    next.healthFlags = 8 | (120 << 4);
+    assert.equal(next.evalGaugeFill(30260), 120 / 255, 'an existing shield appears in full on first sight');
+});
+
 test('miniature Landmine warning stays above the threatened player and fades independently of names and HP', () => {
     const state = new WorldState(), renderer = new WorldRenderer(new ColorPalette(), new TextCache());
     renderer.config.showGrid = renderer.config.showNames = renderer.config.showHealthBars = false;

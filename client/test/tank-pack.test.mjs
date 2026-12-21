@@ -176,7 +176,7 @@ test("each Harasser launcher fires once per two Battleship volleys at every relo
             assert.equal(shot.baseAccel, reference[0].baseAccel);
             assert.ok(Math.abs(shot.physicsData.values.size - reference[0].physicsData.values.size) < 1e-6);
             assert.equal(shot.healthData.values.maxHealth, (2 + 1.5 * points) * 0.45);
-            assert.equal(shot.damagePerTick, (7 + 3 * points) * 0.1);
+            assert.equal(shot.damagePerTick, (7 + 3 * points) * 0.15);
             assert.equal(shot.lifeLength, reference[0].lifeLength * 0.75);
         }
     }
@@ -1409,6 +1409,10 @@ test("Mega Smasher stacks 15-second shields at current max HP and regen, absorbs
     advance();
     assert.equal(shield(), full * .08);
     assert.equal(state.getPlayer().healthFlags >>> 4 & 255, 20);
+    const gainMs = game.tick * 40;
+    assert.equal(state.getPlayer().evalGaugeFill(gainMs), 0);
+    assert.equal(state.getPlayer().evalGaugeFill(gainMs + 125), 10 / 255);
+    assert.equal(state.getPlayer().evalGaugeFill(gainMs + 250), 20 / 255);
     const hit = new Triangle(game, false);
     hit.positionData.x = 800;
     tank.receiveDamage(hit, 5);
