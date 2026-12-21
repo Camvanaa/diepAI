@@ -87,7 +87,9 @@ test("every playable hull gains 50 base HP once, before level and Max Health bon
 });
 
 test("multi-barrel tanks apply the new projectile stats and timings to every intended gun", () => {
-    for (const [id, count, health, damage] of [[2, 3, 0.8, 0.65], [5, 8, 1, 0.6], [14, 5, 0.9, 0.65], [18, 6, 0.9, 0.65]]) {
+    for (const [id, count, health, damage] of [
+        [2, 3, 0.8, 0.65], [4, 4, 1, 0.85], [5, 8, 1, 0.7], [14, 5, 0.9, 0.65], [18, 6, 0.9, 0.65],
+    ]) {
         const { tank, fired } = spawn(id);
         for (const gun of tank.barrels) gun.shoot();
         assert.equal(fired().length, count);
@@ -101,6 +103,20 @@ test("multi-barrel tanks apply the new projectile stats and timings to every int
     assert.ok(tanks[19].barrels.every(b => b.bullet.speed === 1.6));
     assert.ok(tanks[67].barrels.every(b => b.bullet.speed === 1.8 && b.reload === 0.8));
     assert.deepEqual(tanks[68].barrels.map(b => b.size), [60, 60, 60, 60, 85.5, 85.5, 85.5, 85.5]);
+});
+
+test("Fortress deals 0.85x damage with its four guns and keeps 0.7x on its four traps", () => {
+    for (const points of [0, 7]) {
+        const { tank, fired } = spawn(68);
+        tank.cameraEntity.setStat(2, points);
+        for (const gun of tank.barrels) gun.shoot();
+        const shots = fired();
+        assert.equal(shots.length, 8);
+        assert.equal(shots.filter(shot => shot instanceof Trap).length, 4);
+        for (const shot of shots) {
+            assert.equal(shot.damagePerTick, (7 + 3 * points) * (shot instanceof Trap ? 0.7 : 0.85));
+        }
+    }
 });
 
 test("sniper and gunner bullets resist knockback without losing outgoing push", () => {
@@ -125,6 +141,63 @@ test("the Tri-Angle branch has no front recoil and preserves the inner thrusters
     }
     assert.deepEqual(tanks[23].barrels.map(b => b.recoil), [0, 0.5, 0.5, 2.5, 2.5]);
     assert.deepEqual(tanks[24].barrels.slice(0, 3).map(b => b.reload), [1, 1, 1]);
+});
+
+test("Harasser keeps the Tri-Angle guns and adds a pair of narrow side launchers", () => {
+    const [front, rearA, rearB, ...sides] = tanks[76].barrels;
+    assert.equal(tanks[76].postAddon, null);
+    for (const [index, gun] of [front, rearA, rearB].entries()) {
+        assert.deepEqual(gun, { ...tanks[9].barrels[index], size: index ? 78 : 88 });
+    }
+    assert.deepEqual(sides.map(g => g.angle), [Math.PI / 2, -Math.PI / 2]);
+    assert.deepEqual(sides.map(g => g.offset), [-5, 5]);
+    assert.ok(sides.every(g => g.isTrapezoid && g.trapezoidDirection === Math.PI && g.size === 69 && g.width === 26.25));
+});
+
+test("each Harasser launcher fires once per two Battleship volleys at every reload level", () => {
+    for (let points = 0; points <= 7; points++) {
+        function volleys(id) {
+            const { tank, run, fired } = spawn(id);
+            for (const stat of [1, 2, 3, 4]) tank.cameraEntity.setStat(stat, points);
+            run(0, 2);
+            assert.equal(fired().length, 0);
+            run(PRIMARY, 65);
+            return tank.barrels.filter(g => g.definition.bullet.type === "swarm")
+                .map(g => fired().filter(s => s.barrelEntity === g));
+        }
+        const [reference] = volleys(48);
+        const sides = volleys(76);
+        assert.equal(sides.length, 2);
+        for (const shots of sides) {
+            assert.deepEqual(shots.map(s => s.spawnTick), reference.filter((_, i) => i % 2 === 0).map(s => s.spawnTick));
+            const shot = shots[0];
+            assert.equal(shot.canControlDrones, false);
+            assert.equal(shot.ai.viewRange, reference[0].ai.viewRange);
+            assert.equal(shot.baseAccel, reference[0].baseAccel);
+            assert.ok(Math.abs(shot.physicsData.values.size - reference[0].physicsData.values.size) < 1e-6);
+            assert.equal(shot.healthData.values.maxHealth, (2 + 1.5 * points) * 0.45);
+            assert.equal(shot.damagePerTick, (7 + 3 * points) * 0.1);
+            assert.equal(shot.lifeLength, reference[0].lifeLength * 0.75);
+        }
+    }
+});
+
+test("Harasser swarms ignore the gunner's aim, respect N and expire after 66 ticks", t => {
+    t.mock.method(Math, "random", () => 0.5);
+    const { game, tank, advance } = skillPlayer(76);
+    const { tank: enemy } = skillPlayer(0, game, -580);
+    tank.inputs.mouse.set({ x: 900, y: 0 });
+    advance(PRIMARY, 4);
+    const swarms = game.entities.inner.filter(e => e instanceof Bullet && e.tank === tank && e.ai);
+    assert.equal(swarms.length, 2);
+    assert.ok(swarms.every(s => s.ai.target === enemy && Math.cos(s.positionData.values.angle) < 0));
+    assert.equal(tank.positionData.values.angle, 0);
+    advance(NO_AUTO_TARGET, 3);
+    assert.ok(swarms.every(s => !s.ai.target));
+    advance(NO_AUTO_TARGET, swarms[0].spawnTick + 65 - game.tick);
+    assert.ok(swarms.every(s => s.hash && !s.deletionAnimation));
+    advance(NO_AUTO_TARGET);
+    assert.ok(swarms.every(s => s.deletionAnimation));
 });
 
 function flameFixture(points = 7, durationPoints = 0, teamColor) {
@@ -578,6 +651,20 @@ test("Manager counts six new drones, then waits 30 seconds for another F press",
     assert.equal(tank.styleData.values.opacity, 0);
 });
 
+test("Annihilator gains 30% penetration and damage while Hybrid gains 10% main gun speed", () => {
+    for (let points = 0; points <= 7; points++) {
+        for (const id of [49, 25]) {
+            const { tank, run, fired } = spawn(id);
+            for (const stat of [2, 3, 4]) tank.cameraEntity.setStat(stat, points);
+            run(PRIMARY);
+            const shot = fired().find(p => p.barrelEntity.definition.bullet.type === "bullet");
+            assert.equal(shot.healthData.values.maxHealth, (2 + 1.5 * points) * (id === 49 ? 2.6 : 2));
+            assert.equal(shot.damagePerTick, (7 + 3 * points) * (id === 49 ? 3.9 : 3));
+            assert.equal(shot.baseAccel, (20 + 3 * points) * (id === 49 ? 0.7 : 0.77));
+        }
+    }
+});
+
 test("Hybrid and both Overtrapper launchers match Overlord drone speed at every upgrade", () => {
     for (let level = 0; level <= 7; level++) {
         const drones = id => {
@@ -590,13 +677,15 @@ test("Hybrid and both Overtrapper launchers match Overlord drone speed at every 
         const hybrid = drones(25), overtrapper = drones(33);
         assert.equal(hybrid.length, 1);
         assert.equal(overtrapper.length, 2);
+        assert.equal(hybrid[0].ai.viewRange, 1485);
+        assert.equal(overlord.ai.viewRange, 990);
+        assert.ok(overtrapper.every(d => d.ai.viewRange === 990));
         for (const drone of [...hybrid, ...overtrapper]) {
             assert.equal(drone.baseAccel, overlord.baseAccel);
             assert.equal(drone.ai.movementSpeed, overlord.ai.movementSpeed);
             assert.equal(drone.ai.aimSpeed, overlord.ai.aimSpeed);
         }
     }
-    assert.equal(tanks[25].barrels[0].bullet.speed, 0.7);
     assert.equal(tanks[33].barrels[0].bullet.speed, 2);
 });
 
@@ -774,7 +863,23 @@ test("poison drones use left-click and autonomous aiming without right-click rep
     assert.equal(fired().length, 0);
 });
 
-test("poison drone collisions apply the original dart poison and credit its player", () => {
+test("poison drones have 1 outgoing push and take full knockback while carriers keep 4 push", () => {
+    const { game, carriers: [carrier], children, advance } = plagueFixture(7);
+    advance(RIGHT | PRIMARY);
+    const [drone] = children(carrier);
+    const { tank: target } = spawn(0, game);
+    assert.equal(carrier.physicsData.values.pushFactor, 4);
+    assert.equal(drone.physicsData.values.pushFactor, 1);
+    assert.equal(drone.physicsData.values.absorbtionFactor, 1);
+    target.positionData.x = drone.positionData.values.x + 10;
+    drone.velocity.set({ x: 0, y: 0 });
+    target.receiveKnockback(drone);
+    drone.receiveKnockback(target);
+    assert.ok(Math.abs(target.velocity.magnitude - 1) < 1e-6);
+    assert.ok(Math.abs(drone.velocity.magnitude - target.physicsData.values.pushFactor) < 1e-6);
+});
+
+test("Plaguebringer poison drones deal double poison damage and credit their player", () => {
     const { game, tank, carriers: [carrier], children, advance } = plagueFixture();
     const { tank: victim } = spawn(0, game);
     victim.setInvulnerability(true);
@@ -792,7 +897,7 @@ test("poison drone collisions apply the original dart poison and credit its play
     assert.ok(hp() < before);
     assert.ok(victim.children.some(e => e.styleData.values.color === 20));
     d.destroy(false);
-    const direct = hp(), poison = 0.00075 * 60 / 25;
+    const direct = hp(), poison = 0.0015 * 60 / 25;
     game.tick++;
     victim.applyPhysics();
     assert.ok(Math.abs(direct - hp() - poison) < 1e-6);
@@ -931,7 +1036,7 @@ test("only Auto 3 and Auto 5 get longer and faster ring turrets", () => {
 });
 
 test("turrets and drones acquire and drop targets at their own range limits", () => {
-    for (const [id, radius] of [[39, 1870], [40, 2337.5], [41, 2337.5], [50, 1870], [12, 990], [25, 990], [52, 990], [72, 990], [48, 2200]]) {
+    for (const [id, radius] of [[39, 1870], [40, 2337.5], [41, 2337.5], [50, 1870], [12, 990], [25, 1485], [52, 990], [72, 990], [48, 2200]]) {
         const { ai, scan, player, place } = targetingFixture(id, id === 48 ? PRIMARY : 0);
         assert.equal(ai.viewRange, radius, tanks[id].name);
         const enemy = player(radius - 1);
@@ -1537,6 +1642,189 @@ test("Star extends only the left-click orbit by 10%, including the fixed offset"
     }
 });
 
+function sandboxUpgradeAt45(from, to) {
+    const { standard, sandbox } = makeLiveTankTable(baseTanks);
+    assert.equal(standard[to], undefined);
+    assert.deepEqual(standard[from].upgrades, baseTanks[from].upgrades);
+    assert.deepEqual(sandbox.filter(t => t?.upgrades.includes(to)).map(t => t.id), [from]);
+    const { game, tank } = spawn(from);
+    const client = new mod.exports.Client({ send() {} }, game);
+    client.camera = tank.cameraEntity;
+    const code = to ^ (mod.exports.magicNum % tanks.filter(Boolean).length);
+    for (const level of [44, 45]) {
+        client.camera.setLevel(level);
+        client.onMessage(new mod.exports.Writer().u8(4).vi(code).write(true), true);
+        client.tick(++game.tick);
+        assert.equal(tank.currentTank, level === 44 ? from : to);
+    }
+    return tank;
+}
+
+test("Harasser is a level 45 Sandbox upgrade only from Tri-Angle, including the wire upgrade", () => {
+    assert.equal(sandboxUpgradeAt45(9, 76).definition.name, "Harasser");
+});
+
+test("Glider is a level 45 Sandbox upgrade only from Destroyer, including the wire upgrade", () => {
+    const tank = sandboxUpgradeAt45(10, 75);
+    assert.equal(tank.definition.name, "Glider");
+    const [muzzle, barrel] = tank.children.map(child => child.physicsData.values);
+    assert.equal(muzzle.flags & 1, 0);
+    assert.equal(barrel.flags & 1, 1);
+    assert.ok(muzzle.size > barrel.size && muzzle.width < barrel.width);
+    assert.equal(tank.barrels[0].definition.trapezoidDirection, Math.PI);
+});
+
+test("Glider has 4 main reload, Skimmer and Rocketeer keep 3.5 and all three retain their own projectile stats", () => {
+    for (const id of [54, 55, 75]) for (let points = 0; points <= 7; points++) {
+        const { tank, game, run, fired } = spawn(id);
+        for (const stat of [1, 2, 3, 4]) tank.cameraEntity.setStat(stat, points);
+        run(0); // Let the launcher's cycle settle after rescaling its reload.
+        run(PRIMARY);
+        const main = tank.barrels[0], missile = fired()[0];
+        const hp = 2 + 1.5 * points, damage = 7 + 3 * points;
+        assert.equal(main.shootCycle.reloadTime, tank.reloadTime * (id === 75 ? 4 : 3.5));
+        assert.equal(main.definition.recoil, 3);
+        assert.equal(missile.healthData.values.maxHealth, hp * (id === 55 ? 8 : 4));
+        assert.equal(missile.damagePerTick, damage);
+        assert.equal(missile.baseAccel, (20 + 3 * points) * (id === 55 ? 0.3 : 0.5));
+        assert.equal(missile.physicsData.values.size, main.physicsData.values.width / 2 * (id === 54 ? 1.15 : 1));
+        missile.tick(++game.tick);
+        if (id === 55) {
+            assert.equal(missile.children[0].definition.bullet.health, 0.3);
+            continue;
+        }
+        const shots = game.entities.inner.filter(e => e instanceof Bullet && e.tank === missile);
+        assert.equal(shots.length, 2);
+        for (const shot of shots) {
+            assert.equal(shot.damagePerTick, damage * 0.6);
+            assert.equal(shot.healthData.values.maxHealth, hp * (id === 54 ? 0.4 : 0.6));
+            if (id === 54) assert.equal(shot.physicsData.values.size, 42 / 2 * 1.15);
+            else {
+                assert.equal(shot.baseAccel, 20 + 3 * points);
+                assert.equal(shot.barrelEntity.shootCycle.reloadTime, tank.reloadTime * 0.75);
+                assert.equal(shot.barrelEntity.definition.recoil, 3.2);
+            }
+        }
+    }
+});
+
+test("Glider fires symmetric rear pairs that propel the missile and expire independently", t => {
+    t.mock.method(Math, "random", () => 0.5);
+    const { game, tank, advance } = skillPlayer(75);
+    advance(PRIMARY);
+    const missile = game.entities.inner.find(e => e instanceof Bullet && e.tank === tank);
+    const shots = () => game.entities.inner.filter(e => e instanceof Bullet && e.tank === missile);
+    assert.equal(missile.lifeLength, 100);
+    assert.equal(missile.guns.length, 2);
+    const before = missile.velocity.x;
+    advance();
+    const firstPair = shots();
+    assert.equal(firstPair.length, 2);
+    assert.deepEqual(firstPair.map(b => b.movementAngle), [Math.PI * 4 / 5, -Math.PI * 4 / 5]);
+    assert.ok(Math.abs(missile.velocity.y) < 1e-6);
+    assert.ok(Math.abs(missile.velocity.x - before * 0.9 - missile.baseSpeed - 4 * 3.2 * Math.cos(Math.PI / 5)) < 1e-6);
+    advance(0, 11);
+    assert.equal(shots().length, 2);
+    advance();
+    assert.equal(shots().length, 4);
+    advance(0, 25);
+    for (const child of firstPair) {
+        assert.equal(child.lifeLength, 37.5);
+        assert.ok(!child.deletionAnimation);
+    }
+    advance();
+    assert.ok(firstPair.every(child => child.deletionAnimation));
+    advance(0, missile.spawnTick + 99 - game.tick);
+    assert.ok(!missile.deletionAnimation);
+    advance();
+    assert.ok(missile.deletionAnimation);
+    assert.ok(shots().some(b => !b.deletionAnimation));
+    advance(0, 46);
+    assert.ok(!missile.hash && !shots().length);
+});
+
+test("Blaster sends a 15% smaller round shell with three fins, three seams and a dark red center", () => {
+    const { game, tank, state, advance } = skillPlayer(70);
+    advance(PRIMARY);
+    const rocket = game.entities.inner.find(e => e instanceof Bullet && e.tank === tank);
+    const radius = tank.barrels[0].physicsData.values.width / 2 * 0.85;
+    assert.equal(rocket.physicsData.values.size, radius);
+    assert.equal(rocket.physicsData.values.sides, 1);
+    assert.equal(rocket.children.length, 7);
+    assert.ok(rocket.children.every(child => !child.isPhysical));
+    advance(); // The next spatial query includes the new projectile.
+    const shell = state.entityList.find(e => e.sides === 1 && e.ownerKey === state.getPlayer().key);
+    assert.equal(shell.size, Math.fround(radius));
+    assert.equal(shell.color, state.getPlayer().color);
+    const parts = state.entityList.filter(e => e.parentKey === shell.key);
+    const fins = parts.filter(e => e.sides === 2 && !(e.styleFlags & 64));
+    const seams = parts.filter(e => e.sides === 2 && (e.styleFlags & 64));
+    assert.equal(fins.length, 3);
+    assert.equal(seams.length, 3);
+    const smasherGuard = spawn(36).tank.children.find(e => e.physicsData.values.sides === 6);
+    for (const seam of seams) {
+        assert.equal(seam.color, 23);
+        assert.equal(seam.width, shell.borderWidth);
+        assert.equal(seam.borderWidth, 0);
+    }
+    for (const [i, fin] of fins.entries()) {
+        assert.ok(Math.abs(fin.angle - i * Math.PI * 2 / 3) < 0.02);
+        assert.ok(Math.hypot(fin.x, fin.y) + fin.size / 2 > shell.size);
+        assert.ok(seams.some(s => s.angle === fin.angle && s.width < fin.width));
+        assert.equal(fin.color, smasherGuard.styleData.values.color);
+    }
+    const dot = parts.find(e => e.color === 22);
+    assert.equal(dot.sides, 1);
+    assert.equal(dot.x, 0);
+    assert.equal(dot.y, 0);
+    assert.ok(dot.styleFlags & 64);
+    // The native client reuses the discarded objects for the new traps.
+    const shellKeys = [shell.key, ...parts.map(part => part.key)];
+    advance(RIGHT);
+    advance();
+    assert.ok(shellKeys.every(key => !state.entities.has(key)));
+    assert.equal(state.entityList.filter(e => e.sides === 3 && e.ownerKey === state.getPlayer().key).length, 24);
+});
+
+test("Blaster also removes all shell parts and releases 24 traps on natural expiry", t => {
+    t.mock.method(Math, "random", () => 0.5);
+    const { game, tank, advance } = skillPlayer(70);
+    advance(PRIMARY);
+    const rocket = game.entities.inner.find(e => e instanceof Bullet && e.tank === tank);
+    const parts = [...rocket.children];
+    advance(0, 87);
+    assert.ok(rocket.hash && parts.every(e => e.hash));
+    advance();
+    assert.ok(!rocket.hash && parts.every(e => !e.hash));
+    assert.equal(game.entities.inner.filter(e => e instanceof Trap && e.tank === tank).length, 24);
+});
+
+test("Blaster fragments keep the staggered hexagons through real collision and movement ticks", t => {
+    t.mock.method(Math, "random", () => 0.5);
+    const { game, tank, advance } = skillPlayer(70);
+    tank.inputs.mouse.set({ x: 300, y: 200 });
+    advance(PRIMARY);
+    advance(0, 3);
+    const rocket = game.entities.inner.find(e => e instanceof Bullet && e.tank === tank);
+    advance(RIGHT, 22);
+    const { x, y, angle } = rocket.positionData.values;
+    const traps = game.entities.inner.filter(e => e instanceof Trap && e.tank === tank);
+    assert.equal(traps.length, 24);
+    const distances = traps.map(e => Math.hypot(e.positionData.values.x - x, e.positionData.values.y - y));
+    const outer = Math.max(...distances);
+    for (const [index, trap] of traps.entries()) {
+        const ring = Math.floor(index / 6);
+        const aim = angle + index % 6 * Math.PI / 3 + (ring % 2 ? 0 : Math.PI / 6);
+        const radius = outer * [48, 75, 104, 128][ring] / 128;
+        assert.ok(Math.abs(trap.positionData.values.x - x - Math.cos(aim) * radius) < 1e-5);
+        assert.ok(Math.abs(trap.positionData.values.y - y - Math.sin(aim) * radius) < 1e-5);
+        assert.equal(trap.physicsData.values.sides, 3);
+        assert.equal(trap.healthData.values.maxHealth, 2);
+        assert.equal(trap.damagePerTick, 7);
+        assert.equal(trap.lifeLength, 37);
+    }
+});
+
 test("Blaster right click detonates only the shooter's airborne rockets, once per press", () => {
     const { game, tank, advance } = skillPlayer(70);
     const { tank: other } = skillPlayer(70, game, -2000);
@@ -1550,18 +1838,18 @@ test("Blaster right click detonates only the shooter's airborne rockets, once pe
     assert.equal(shots(tank).length, 2);
     assert.equal(fragments().length, 0);
     advance(RIGHT);
-    assert.equal(shots(tank).length, 20);
-    assert.equal(fragments().length, 20);
+    assert.equal(shots(tank).length, 48);
+    assert.equal(fragments().length, 48);
     assert.equal(shots(other).length, 1);
     assert.ok(!(shots(other)[0] instanceof Trap));
 
     tank.barrels[0].shoot();
     advance(RIGHT, 3);
-    assert.equal(shots(tank).length, 21);
-    assert.equal(fragments().length, 20);
+    assert.equal(shots(tank).length, 49);
+    assert.equal(fragments().length, 48);
     advance();
     advance(RIGHT);
-    assert.equal(fragments().length, 30);
+    assert.equal(fragments().length, 72);
     assert.equal(shots(other).length, 1);
 });
 
@@ -1579,11 +1867,11 @@ test("Blaster rockets born on the click wait for a new press, including a fast r
     run(RIGHT);
     const { x, y } = rocket.positionData.values;
     rocket.tick(game.tick);
-    assert.equal(fired().length, 10);
+    assert.equal(fired().length, 24);
     assert.ok(fired().every(e => e instanceof Trap && e.positionData.values.x === x && e.positionData.values.y === y));
 });
 
-test("Blaster halves rocket launch speed and reduces fragment travel by 25% at every Bullet Speed level", t => {
+test("Blaster keeps launch speed and reaches 90% of the previous 0.675 range at every Bullet Speed level", t => {
     t.mock.method(Math, "random", () => 0.5);
     for (let level = 0; level <= 7; level++) {
         const { game, tank, run, fired } = spawn(70);
@@ -1595,7 +1883,7 @@ test("Blaster halves rocket launch speed and reduces fragment travel by 25% at e
         const { x, y } = rocket.positionData.values;
         rocket.destroy();
         const fragments = fired().filter(e => e instanceof Trap);
-        assert.equal(fragments.length, 10);
+        assert.equal(fragments.length, 24);
         // The original burst starts at 100, then Trap adds its own impulse after one tick.
         let speed = 100, distance = 0;
         for (let age = 0; age < 37; age++) {
@@ -1603,11 +1891,12 @@ test("Blaster halves rocket launch speed and reduces fragment travel by 25% at e
             distance += speed;
             speed *= 0.9;
             if (age === 1) speed += accel / 2 + 30 - 0.5;
-            for (const trap of fragments) {
+            for (const [index, trap] of fragments.entries()) {
                 trap.applyPhysics();
                 trap.tick(game.tick);
                 const pos = trap.positionData.values;
-                assert.ok(Math.abs(Math.hypot(pos.x - x, pos.y - y) - distance * 0.75) < 1e-6);
+                const radius = [48, 75, 104, 128][Math.floor(index / 6)] / 128;
+                assert.ok(Math.abs(Math.hypot(pos.x - x, pos.y - y) - distance * 0.675 * 0.9 * radius) < 1e-6);
             }
         }
     }
@@ -1629,6 +1918,6 @@ test("every trap barrel and every Blaster fragment uses 1.3x the original radius
     run(PRIMARY);
     fired()[0].destroy();
     const traps = fired().filter(e => e instanceof Trap);
-    assert.equal(traps.length, 10);
+    assert.equal(traps.length, 24);
     for (const trap of traps) assert.equal(trap.physicsData.values.size, tank.barrels[0].physicsData.values.width / 2 * 1.3 * 0.2);
 });

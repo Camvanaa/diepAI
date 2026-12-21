@@ -168,6 +168,8 @@ export const enum ColorId {
     Black = 18,
     PoisonGlow = 20,
     Ember = 21,
+    BlasterCore = 22,
+    BlasterSeam = 23,
 }
 
 export const DEFAULT_COLORS: Record<number, number> = {
@@ -193,6 +195,8 @@ export const DEFAULT_COLORS: Record<number, number> = {
     19: 0xa5f2f3, // Frost (live tank pack)
     [ColorId.PoisonGlow]: 0x95ff2e,
     [ColorId.Ember]: 0xff852e,
+    [ColorId.BlasterCore]: 0xd32b34,
+    [ColorId.BlasterSeam]: 0x253942,
 };
 
 export interface BulletDef {

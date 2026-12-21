@@ -28,6 +28,9 @@ function patchWeaponTargeting(replace) {
         bullet: { ...AutoTurretMiniDefinition.bullet, speed: tuning.speed }
       } : AutoTurretMiniDefinition);
       if (tuning) base.ai.effectiveRange *= tuning.rangeFactor;`);
+    // Use the same scaled radius for the drone's scan and its owner-distance filter.
+    replace("    this.ai.viewRange = 900;\n    this.ai.targetFilter =",
+        "    this.ai.viewRange = 900 * (barrel.definition.droneRangeFactor ?? 1);\n    this.ai.targetFilter =");
     // Subclasses assign their own ranges after AI construction. Apply the bonus once
     // so spatial queries, drone leash checks and existing locks all use the same radius.
     replace("    this.viewRange = 1700;", `    this.isWeapon = owner instanceof AutoTurret || owner instanceof Drone;
@@ -135,12 +138,36 @@ function tankDefinitionsForMode(gamemode) {
     patchWeaponTargeting(replace);
     patchSmasherSkills(replace);
 
+    // Harasser fires once per two complete Battleship cycles. Round the base
+    // interval first so fractional reloads at levels 3 and 4 don't fire a tick early.
+    for (const [gun, count] of [["this.barrelEntity", 2], ["this", 1]]) {
+        const base = `${gun}.tank.reloadTime`;
+        const factor = `${gun}.definition.reload`;
+        replace(`${base} * ${factor}`,
+            `(${gun}.definition.wholeReloadCycles ? Math.ceil(${base}) : ${base}) * ${factor}`, count);
+    }
+
     // By default the engine uses absorption for outgoing push as well.
     replace("* bulletDefinition.damage * bulletDefinition.absorbtionFactor;",
         "* bulletDefinition.damage * (bulletDefinition.pushScale ?? bulletDefinition.absorbtionFactor);");
 
+    // Skimmer's secondary barrels have fixed widths, independent of the parent radius.
+    // Apply its projectile overrides locally so other launcher types keep their own stats.
+    replace("    const s1 = new Barrel(this, SkimmerBarrelDefinition);",
+        `    const childBullet = barrel.definition.bullet.childBullet;
+    const subBarrel = childBullet ? {
+      ...SkimmerBarrelDefinition,
+      bullet: { ...SkimmerBarrelDefinition.bullet, ...childBullet }
+    } : SkimmerBarrelDefinition;
+    const s1 = new Barrel(this, subBarrel);`);
+    replace("    const s2Definition = { ...SkimmerBarrelDefinition };",
+        "    const s2Definition = { ...subBarrel };");
+
     const shoot = '    switch (this.definition.bullet.type) {\n      case "skimmer":';
     replace(shoot, `    switch (this.definition.bullet.type) {
+      case "glider":
+        projectile = new liveTankMechanics.GliderMissile(this, this.tank, tankDefinition, angle);
+        break;
       case "rocketdrone":
         projectile = new liveTankMechanics.ArmedDrone(this, this.tank, tankDefinition, angle);
         break;
@@ -197,6 +224,11 @@ function tankDefinitionsForMode(gamemode) {
         const spawn = "this.baseSpeed = barrel.bulletAccel / 2 + 30 - Math.random() * barrel.definition.bullet.scatterRate;";
         replace(spawn, "this.physicsData.values.size *= 1.3;\n    " + spawn);
     }
+    // Fragments start at the same point. Only siblings from one explosion pass
+    // through each other, so ordinary traps still interact with the burst.
+    replace("      ObjectEntity.handleCollision(entityA, entityB);",
+        `      if (entityA.trapBurst && entityA.trapBurst === entityB.trapBurst) return;
+      ObjectEntity.handleCollision(entityA, entityB);`);
     replace("        LivingEntity.handleCollision(entityA, entityB);",
         `        if (entityA.tankPackHit || entityB.tankPackHit) liveTankMechanics.statusCollision(entityA, entityB);
         else LivingEntity.handleCollision(entityA, entityB);`);
