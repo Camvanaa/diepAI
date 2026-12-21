@@ -138,6 +138,15 @@ function tankDefinitionsForMode(gamemode) {
     patchWeaponTargeting(replace);
     patchSmasherSkills(replace);
 
+    // Harasser fires once per two complete Battleship cycles. Round the base
+    // interval first so fractional reloads at levels 3 and 4 don't fire a tick early.
+    for (const [gun, count] of [["this.barrelEntity", 2], ["this", 1]]) {
+        const base = `${gun}.tank.reloadTime`;
+        const factor = `${gun}.definition.reload`;
+        replace(`${base} * ${factor}`,
+            `(${gun}.definition.wholeReloadCycles ? Math.ceil(${base}) : ${base}) * ${factor}`, count);
+    }
+
     // By default the engine uses absorption for outgoing push as well.
     replace("* bulletDefinition.damage * bulletDefinition.absorbtionFactor;",
         "* bulletDefinition.damage * (bulletDefinition.pushScale ?? bulletDefinition.absorbtionFactor);");

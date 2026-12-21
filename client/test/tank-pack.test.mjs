@@ -143,6 +143,63 @@ test("the Tri-Angle branch has no front recoil and preserves the inner thrusters
     assert.deepEqual(tanks[24].barrels.slice(0, 3).map(b => b.reload), [1, 1, 1]);
 });
 
+test("Harasser keeps the Tri-Angle guns and adds a pair of narrow side launchers", () => {
+    const [front, rearA, rearB, ...sides] = tanks[76].barrels;
+    assert.equal(tanks[76].postAddon, null);
+    for (const [index, gun] of [front, rearA, rearB].entries()) {
+        assert.deepEqual(gun, { ...tanks[9].barrels[index], size: index ? 78 : 88 });
+    }
+    assert.deepEqual(sides.map(g => g.angle), [Math.PI / 2, -Math.PI / 2]);
+    assert.deepEqual(sides.map(g => g.offset), [-5, 5]);
+    assert.ok(sides.every(g => g.isTrapezoid && g.trapezoidDirection === Math.PI && g.size === 69 && g.width === 26.25));
+});
+
+test("each Harasser launcher fires once per two Battleship volleys at every reload level", () => {
+    for (let points = 0; points <= 7; points++) {
+        function volleys(id) {
+            const { tank, run, fired } = spawn(id);
+            for (const stat of [1, 2, 3, 4]) tank.cameraEntity.setStat(stat, points);
+            run(0, 2);
+            assert.equal(fired().length, 0);
+            run(PRIMARY, 65);
+            return tank.barrels.filter(g => g.definition.bullet.type === "swarm")
+                .map(g => fired().filter(s => s.barrelEntity === g));
+        }
+        const [reference] = volleys(48);
+        const sides = volleys(76);
+        assert.equal(sides.length, 2);
+        for (const shots of sides) {
+            assert.deepEqual(shots.map(s => s.spawnTick), reference.filter((_, i) => i % 2 === 0).map(s => s.spawnTick));
+            const shot = shots[0];
+            assert.equal(shot.canControlDrones, false);
+            assert.equal(shot.ai.viewRange, reference[0].ai.viewRange);
+            assert.equal(shot.baseAccel, reference[0].baseAccel);
+            assert.ok(Math.abs(shot.physicsData.values.size - reference[0].physicsData.values.size) < 1e-6);
+            assert.equal(shot.healthData.values.maxHealth, (2 + 1.5 * points) * 0.45);
+            assert.equal(shot.damagePerTick, (7 + 3 * points) * 0.1);
+            assert.equal(shot.lifeLength, reference[0].lifeLength * 0.75);
+        }
+    }
+});
+
+test("Harasser swarms ignore the gunner's aim, respect N and expire after 66 ticks", t => {
+    t.mock.method(Math, "random", () => 0.5);
+    const { game, tank, advance } = skillPlayer(76);
+    const { tank: enemy } = skillPlayer(0, game, -580);
+    tank.inputs.mouse.set({ x: 900, y: 0 });
+    advance(PRIMARY, 4);
+    const swarms = game.entities.inner.filter(e => e instanceof Bullet && e.tank === tank && e.ai);
+    assert.equal(swarms.length, 2);
+    assert.ok(swarms.every(s => s.ai.target === enemy && Math.cos(s.positionData.values.angle) < 0));
+    assert.equal(tank.positionData.values.angle, 0);
+    advance(NO_AUTO_TARGET, 3);
+    assert.ok(swarms.every(s => !s.ai.target));
+    advance(NO_AUTO_TARGET, swarms[0].spawnTick + 65 - game.tick);
+    assert.ok(swarms.every(s => s.hash && !s.deletionAnimation));
+    advance(NO_AUTO_TARGET);
+    assert.ok(swarms.every(s => s.deletionAnimation));
+});
+
 function flameFixture(points = 7, durationPoints = 0, teamColor) {
     const { game, tank, run, fired } = spawn(61);
     const { tank: victim } = spawn(0, game);
@@ -1585,21 +1642,30 @@ test("Star extends only the left-click orbit by 10%, including the fixed offset"
     }
 });
 
-test("Glider is a level 45 Sandbox upgrade only from Destroyer, including the wire upgrade", () => {
+function sandboxUpgradeAt45(from, to) {
     const { standard, sandbox } = makeLiveTankTable(baseTanks);
-    assert.equal(standard[75], undefined);
-    assert.deepEqual(standard[10].upgrades, baseTanks[10].upgrades);
-    assert.deepEqual(sandbox.filter(t => t?.upgrades.includes(75)).map(t => t.id), [10]);
-    const { game, tank } = spawn(10);
+    assert.equal(standard[to], undefined);
+    assert.deepEqual(standard[from].upgrades, baseTanks[from].upgrades);
+    assert.deepEqual(sandbox.filter(t => t?.upgrades.includes(to)).map(t => t.id), [from]);
+    const { game, tank } = spawn(from);
     const client = new mod.exports.Client({ send() {} }, game);
     client.camera = tank.cameraEntity;
-    const code = 75 ^ (mod.exports.magicNum % tanks.filter(Boolean).length);
+    const code = to ^ (mod.exports.magicNum % tanks.filter(Boolean).length);
     for (const level of [44, 45]) {
         client.camera.setLevel(level);
         client.onMessage(new mod.exports.Writer().u8(4).vi(code).write(true), true);
         client.tick(++game.tick);
-        assert.equal(tank.currentTank, level === 44 ? 10 : 75);
+        assert.equal(tank.currentTank, level === 44 ? from : to);
     }
+    return tank;
+}
+
+test("Harasser is a level 45 Sandbox upgrade only from Tri-Angle, including the wire upgrade", () => {
+    assert.equal(sandboxUpgradeAt45(9, 76).definition.name, "Harasser");
+});
+
+test("Glider is a level 45 Sandbox upgrade only from Destroyer, including the wire upgrade", () => {
+    const tank = sandboxUpgradeAt45(10, 75);
     assert.equal(tank.definition.name, "Glider");
     const [muzzle, barrel] = tank.children.map(child => child.physicsData.values);
     assert.equal(muzzle.flags & 1, 0);

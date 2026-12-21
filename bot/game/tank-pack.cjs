@@ -161,7 +161,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
 
     link(4, [68]);          // Quad Tank → Fortress
     link(7, [60], 29);      // Machine Gun → Machine Gun II before Sprayer
-    link(9, [57, 58, 59]);  // Tri-Angle → Auto Tri-Angle, Bomber, Falcon
+    link(9, [57, 58, 59, 76]); // Tri-Angle → Auto Tri-Angle, Bomber, Falcon, Harasser
     link(10, [70, 75], 54); // Destroyer → Blaster and Glider before Skimmer
     link(11, [63, 72]);     // Overseer → Tyrant, Plaguebringer
     link(13, [66]);         // Twin Flank → Auto Twin Flank

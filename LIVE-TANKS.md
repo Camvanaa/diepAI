@@ -22,7 +22,7 @@
 
 ## 怎样修改坦克数值
 
-在 [SandboxTankDefinitions.json](bot/game/SandboxTankDefinitions.json) 里搜索车名，例如 `"name": "Flame Thrower"`。这里按 ID 排列了 56–75 共 20 辆沙盒车，字段顺序与原版坦克表一致。`/api/tanks` 现在共返回 74 辆车。升级指令的编码取决于车型总数，更新后需刷新已打开的游戏页面。
+在 [SandboxTankDefinitions.json](bot/game/SandboxTankDefinitions.json) 里搜索车名，例如 `"name": "Flame Thrower"`。这里按 ID 排列了 56–76 共 21 辆沙盒车，字段顺序与原版坦克表一致。`/api/tanks` 现在共返回 75 辆车。升级指令的编码取决于车型总数，更新后需刷新已打开的游戏页面。
 
 | 想修改的内容 | 对应字段或文件 |
 | --- | --- |
@@ -42,7 +42,8 @@
 - Streamliner 弹速系数为 1.25，后坐力为 0.25。Fortress 的四根子弹炮管从 95 缩短至 85.5，陷阱炮管不变。
 - Sniper、Assassin、Stalker、Ranger 和 Hunter 弹速系数均为 1.6。前三者的子弹受击退系数为 0.3，Ranger 为 0.15，Ranger 的视野系数为 0.6。
 - Gunner 和 Auto Gunner 的四根主炮子弹受击退系数为 0.6，Auto Gunner 顶炮不变。Fast Gunner 弹速系数为 1.8，子弹受击退系数为 0.5，装填间隔系数从 1.2 降到 0.8，装填速率提高 50%。
-- Tri-Angle、Booster、Fighter、Auto Tri-Angle、Bomber 和 Falcon 的主炮后坐力均为 0。Fighter 两门侧炮与主炮装填间隔相同。Booster 最外侧两门尾炮的后坐力从 0.2 提高到 0.5，内侧两门保持 2.5。
+- Tri-Angle、Booster、Fighter、Auto Tri-Angle、Bomber、Falcon 和 Harasser 的主炮后坐力均为 0。Fighter 两门侧炮与主炮装填间隔相同。Booster 最外侧两门尾炮的后坐力从 0.2 提高到 0.5，内侧两门保持 2.5。
+- Harasser（ID 76）在沙盒中由 45 级 Tri-Angle 升级。左键或 E 开火，两侧各有一门蜂群炮。蜂群自主追敌，主炮可独立瞄准。每门侧炮的射速是 Battleship 单门炮的 1/2，`reload` 为 2，`wholeReloadCycles` 让每次发射间隔等于两轮完整的装填时间。蜂群穿透系数为 0.45、伤害系数为 0.1，寿命取 Battleship 的 3/4，即 66 刻（2.64 秒）。速度、弹体大小和索敌半径与 Battleship 相同。
 
 - Viper（ID 71）和 Glacier（ID 73）移到 Assassin 的 45 级升级分支。Sniper 先升到 Assassin，再选择 Ranger、Stalker、Viper 或 Glacier。Viper 的子弹伤害配点显示为 `Poison Concentration`，数值不变。
 - Predator 单击右键固定视野，再次单击后 Native 客户端平滑回到坦克视角。F 切换三连发（默认，弹速 1.6 倍）和重击（三发同时从同一炮口射出，弹速 1.4 倍）。三连发装填速率提高 15%，装填间隔为原来的 `1 / 1.15`，重击装填速率不变。切换时保留当前齐射的装填进度和速率，新模式从下一轮生效。
