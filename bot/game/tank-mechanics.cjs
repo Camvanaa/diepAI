@@ -60,6 +60,15 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             new TwinAutoTurret(owner);
         }
     }
+    // The standard launcher creates one muzzle behind the active barrel.
+    // Keep its dimensions but give Glider a straight, narrow tip.
+    class GliderLauncher extends AddonById.launcher {
+        constructor(owner) {
+            super(owner);
+            const muzzle = owner.children.at(-1);
+            muzzle.physicsData.values.flags &= ~TRAPEZOID;
+        }
+    }
     class StarBase extends Addon {
         constructor(owner) {
             super(owner);
@@ -135,7 +144,8 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         const controls = tank.barrels[0]?.predator;
         return controls && tank.cameraEntity.getClient() ? controls.scoped : !!(tank.inputs.flags & RIGHT);
     }
-    Object.assign(AddonById, { predator: PredatorControls, star: StarBase, megasmasher: MegaSmasherArmor, cell: CellArmor, autotwinsmasher: TwinSmasherTurret });
+    Object.assign(AddonById, { predator: PredatorControls, star: StarBase, gliderLauncher: GliderLauncher,
+        megasmasher: MegaSmasherArmor, cell: CellArmor, autotwinsmasher: TwinSmasherTurret });
 
     // Install effects on the hit entity only. Use simulation ticks rather than a
     // timer per projectile; invisible spectators and spawn protection are respected.
@@ -628,12 +638,44 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
     }
 
+    // The fixed rear guns push their own missile, leaving the firing tank's
+    // recoil and aim independent of the missile after launch.
+    class GliderMissile extends Bullet {
+        constructor(barrel, tank, definition, angle) {
+            super(barrel, tank, definition, angle);
+            this.cameraEntity = tank.cameraEntity;
+            this.reloadTime = tank.reloadTime;
+            this.inputs = new Inputs();
+            this.scaleFactor = this.physicsData.values.size / 50;
+            this.guns = barrel.definition.bullet.barrels.map(config => {
+                const gun = new Barrel(this, config);
+                gun.styleData.values.color = this.styleData.values.color;
+                return gun;
+            });
+        }
+        tick(tick) {
+            const age = tick - this.spawnTick;
+            this.inputs.flags = age > 0 && age < this.lifeLength ? LEFT_CLICK : 0;
+            this.reloadTime = this.tank.reloadTime;
+            for (const gun of this.guns) gun.calculateStatData();
+            super.tick(tick);
+        }
+    }
+
+    const RED = 4, ABOVE_PARENT = 1 << 6;
     class TrapRocket extends Bullet {
         constructor(barrel, tank, definition, angle) {
             super(barrel, tank, definition, angle);
             this.baseAccel *= 0.3;
             this.lifeLength = barrel.definition.bullet.lifeLength * 88;
             this.rightHeld = tank.inputs.attemptingRepel();
+            const dot = new ObjectEntity(this.game);
+            dot.setParent(this);
+            dot.physicsData.values.sides = 1;
+            dot.physicsData.values.size = this.physicsData.values.size * 0.3;
+            dot.styleData.values.flags = VISIBLE | ABOVE_PARENT | NO_DAMAGE_FLASH;
+            dot.styleData.values.color = RED;
+            dot.styleData.values.borderWidth = 3;
         }
         tick(tick) {
             if (tick > this.spawnTick && !this.deletionAnimation && rightPressed(this)) {
@@ -646,8 +688,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             if (animate && this.hash && !this.deletionAnimation && Entity.exists(barrel) && alive(this.tank)) {
                 const original = barrel.definition;
                 const bullet = original.bullet;
-                const { sizeRatio, splitBulletCount, splitAngle, rangeFactor } = bullet.splitParams;
+                const { sizeRatio, rings, rangeFactor } = bullet.splitParams;
                 const { x, y, angle } = this.positionData.values;
+                const burst = {};
                 barrel.definition = {
                     ...original,
                     bullet: {
@@ -659,15 +702,20 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
                     },
                 };
                 try {
-                    for (let i = 0; i < splitBulletCount; ++i) {
-                        const aim = angle + i * splitAngle;
-                        const trap = new Trap(barrel, this.tank, this.tankDefinition, aim);
-                        trap.positionData.values.x = x;
-                        trap.positionData.values.y = y;
-                        trap.physicsData.values.size *= 0.2;
-                        // Scale both the burst impulse and Trap's launch impulse on the next tick.
-                        trap.addVelocity(aim, 100 * rangeFactor);
-                        trap.baseSpeed *= rangeFactor;
+                    // Two inner hexagons and two staggered hexagons on the rim.
+                    for (const { count, offset, radius } of rings) {
+                        const scale = rangeFactor * radius;
+                        for (let i = 0; i < count; ++i) {
+                            const aim = angle + offset + i * TAU / count;
+                            const trap = new Trap(barrel, this.tank, this.tankDefinition, aim);
+                            trap.trapBurst = burst;
+                            trap.positionData.values.x = x;
+                            trap.positionData.values.y = y;
+                            trap.physicsData.values.size *= 0.2;
+                            // Scale both the burst and the next tick's launch impulse.
+                            trap.addVelocity(aim, 100 * scale);
+                            trap.baseSpeed *= scale;
+                        }
                     }
                 } finally { barrel.definition = original; }
                 animate = false;
@@ -839,6 +887,6 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         return ENEMY;
     }
 
-    return { ArmedDrone, PlagueCarrier, PoisonDrone, SplittingCell, StatusRound, TrapRocket, BurningFlame, statusCollision, packetColor, zoomActive,
+    return { ArmedDrone, PlagueCarrier, PoisonDrone, SplittingCell, StatusRound, GliderMissile, TrapRocket, BurningFlame, statusCollision, packetColor, zoomActive,
         isPlayer, isLiveTarget, canTrack, aimDrone, DISABLE_AUTO_TARGET, suspendTargeting, effectiveHealth };
 };

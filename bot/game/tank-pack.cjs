@@ -30,6 +30,12 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
     tuneGuns(42, {}, { reload: 1.75 }); // Spread Shot
     tuneGuns(43, { speed: 1.25 }, { recoil: 0.25 }); // Streamliner
     tuneGuns(49, { health: 2.6, damage: 3.9 }); // Annihilator
+    tuneGuns(54, { // Skimmer
+        sizeRatio: 1.15,
+        health: 4,
+        childBullet: { sizeRatio: 1.15, health: 0.4, damage: 0.6 },
+    }, { reload: 3.5 });
+    tuneGuns(55, { health: 8 }, { reload: 3.5 }); // Rocketeer
 
     // Keep outgoing push unchanged when reducing the knockback a bullet receives.
     for (const id of [6, 15, 21]) { // Sniper, Assassin, Stalker
@@ -156,7 +162,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
     link(4, [68]);          // Quad Tank → Fortress
     link(7, [60], 29);      // Machine Gun → Machine Gun II before Sprayer
     link(9, [57, 58, 59]);  // Tri-Angle → Auto Tri-Angle, Bomber, Falcon
-    link(10, [70], 54);     // Destroyer → Blaster before Skimmer
+    link(10, [70, 75], 54); // Destroyer → Blaster and Glider before Skimmer
     link(11, [63, 72]);     // Overseer → Tyrant, Plaguebringer
     link(13, [66]);         // Twin Flank → Auto Twin Flank
     link(15, [71, 73]);     // Assassin → Viper, Glacier

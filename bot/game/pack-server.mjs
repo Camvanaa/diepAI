@@ -142,8 +142,23 @@ function tankDefinitionsForMode(gamemode) {
     replace("* bulletDefinition.damage * bulletDefinition.absorbtionFactor;",
         "* bulletDefinition.damage * (bulletDefinition.pushScale ?? bulletDefinition.absorbtionFactor);");
 
+    // Skimmer's secondary barrels have fixed widths, independent of the parent radius.
+    // Apply its projectile overrides locally so other launcher types keep their own stats.
+    replace("    const s1 = new Barrel(this, SkimmerBarrelDefinition);",
+        `    const childBullet = barrel.definition.bullet.childBullet;
+    const subBarrel = childBullet ? {
+      ...SkimmerBarrelDefinition,
+      bullet: { ...SkimmerBarrelDefinition.bullet, ...childBullet }
+    } : SkimmerBarrelDefinition;
+    const s1 = new Barrel(this, subBarrel);`);
+    replace("    const s2Definition = { ...SkimmerBarrelDefinition };",
+        "    const s2Definition = { ...subBarrel };");
+
     const shoot = '    switch (this.definition.bullet.type) {\n      case "skimmer":';
     replace(shoot, `    switch (this.definition.bullet.type) {
+      case "glider":
+        projectile = new liveTankMechanics.GliderMissile(this, this.tank, tankDefinition, angle);
+        break;
       case "rocketdrone":
         projectile = new liveTankMechanics.ArmedDrone(this, this.tank, tankDefinition, angle);
         break;
@@ -200,6 +215,11 @@ function tankDefinitionsForMode(gamemode) {
         const spawn = "this.baseSpeed = barrel.bulletAccel / 2 + 30 - Math.random() * barrel.definition.bullet.scatterRate;";
         replace(spawn, "this.physicsData.values.size *= 1.3;\n    " + spawn);
     }
+    // Fragments start at the same point. Only siblings from one explosion pass
+    // through each other, so ordinary traps still interact with the burst.
+    replace("      ObjectEntity.handleCollision(entityA, entityB);",
+        `      if (entityA.trapBurst && entityA.trapBurst === entityB.trapBurst) return;
+      ObjectEntity.handleCollision(entityA, entityB);`);
     replace("        LivingEntity.handleCollision(entityA, entityB);",
         `        if (entityA.tankPackHit || entityB.tankPackHit) liveTankMechanics.statusCollision(entityA, entityB);
         else LivingEntity.handleCollision(entityA, entityB);`);

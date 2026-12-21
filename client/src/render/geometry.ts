@@ -331,6 +331,7 @@ function appendAddonPreviewParts(
                 above: false,
             });
             break;
+        case "gliderLauncher":
         case "launcher": {
             const sz = 65.5 * SQRT2;
             parts.push({
@@ -340,7 +341,7 @@ function appendAddonPreviewParts(
                 sides: 2,
                 size: sz,
                 width: 33.6,
-                isTrapezoid: true,
+                isTrapezoid: addon === "launcher",
                 isStar: false,
                 color: ColorId.Barrel,
                 above: false,

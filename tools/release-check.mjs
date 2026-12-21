@@ -57,8 +57,10 @@ const rooms = (await (await get("/api/servers")).json()).map(room => room.gamemo
 for (const room of ["ffa", "sandbox", "duel1", "duel2", "duel3"]) assert(rooms.includes(room), `missing ${room}`);
 assert.equal(rooms.includes("spec"), site === "sh", "Spec room setting preserved");
 const tanks = await (await get("/api/tanks")).json();
-assert.equal(tanks.filter(Boolean).length, 73);
-assert.deepEqual(tanks.filter(tank => tank?.sandboxOnly).map(tank => tank.id), Array.from({ length: 19 }, (_, i) => 56 + i));
+assert.equal(tanks.filter(Boolean).length, 74);
+assert.deepEqual(tanks.filter(tank => tank?.sandboxOnly).map(tank => tank.id), Array.from({ length: 20 }, (_, i) => 56 + i));
+assert.equal(tanks[75].name, "Glider");
+assert.ok(tanks[10].sandboxUpgrades.includes(75) && !tanks[10].upgrades.includes(75));
 assert.equal(tanks[74].name, "Star");
 assert.equal(tanks[74].flags.canClaimTriangles, true);
 assert.deepEqual(tanks[36].upgrades, [38, 50, 51]);
@@ -100,4 +102,4 @@ if (frontend) {
     assert(app.includes("drawMinimapView") && app.includes("drawLandmineOutline"), "integrated client missing");
     for (const path of ["/mix/", "/static/", "/mix/config.js", "/loader.js"]) await get(path, frontend);
 }
-console.log(`PASS ${site}: 73 tanks, Sandbox-only Star, NGs1 default (${defaults} rooms), unchanged model library${site === "sh" ? ", chat/Spec preserved" : ""}${frontend ? ", Native/mix/WASM HTTP checks" : ""}`);
+console.log(`PASS ${site}: 74 tanks, Sandbox-only Star and Glider, NGs1 default (${defaults} rooms), unchanged model library${site === "sh" ? ", chat/Spec preserved" : ""}${frontend ? ", Native/mix/WASM HTTP checks" : ""}`);
