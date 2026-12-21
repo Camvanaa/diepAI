@@ -2,7 +2,7 @@
 // engine. The pack is not loaded into any training or evaluation worker.
 module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurret, AutoTurretMiniDefinition,
     Barrel, Bullet, ClientCamera, ColorsHexCode, Drone, Entity, Flame, Inputs, LivingEntity, ObjectEntity, TankBody, Trap }) {
-    const TANK = 2, ENEMY = 15, POISON = 7, FROST = 19, POISON_GLOW = 20;
+    const BORDER = 0, TANK = 2, ENEMY = 15, POISON = 7, FROST = 19, POISON_GLOW = 20;
     const VISIBLE = 1, DRAW_FIRST = 8, STAR = 16, NO_DAMAGE_FLASH = 128, TRAPEZOID = 1;
     const LEFT_CLICK = 1, DAMAGE = 2, PENETRATION = 3;
     const DISABLE_AUTO_TARGET = 1 << 13; // Native InputFlags.disableAutoTarget (N)
@@ -10,13 +10,13 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
     const TAU = 2 * Math.PI;
-    const EMBER = 21, BLASTER_CORE = 22, BLASTER_FIN = 23;
+    const EMBER = 21, BLASTER_CORE = 22, BLASTER_SEAM = 23;
     const EMBER_SCALES = [1, 0.6, 0.8, 0.45];
     ColorsHexCode[FROST] = 0xa5f2f3;
     ColorsHexCode[POISON_GLOW] = 0x95ff2e;
     ColorsHexCode[EMBER] = 0xff852e;
     ColorsHexCode[BLASTER_CORE] = 0xd32b34;
-    ColorsHexCode[BLASTER_FIN] = 0x253942;
+    ColorsHexCode[BLASTER_SEAM] = 0x253942;
 
     class MegaSmasherArmor extends Addon {
         constructor(owner) {
@@ -681,7 +681,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             part.physicsData.values.size = length * radius;
             part.physicsData.values.width = width;
             part.styleData.values.flags = VISIBLE | NO_DAMAGE_FLASH | (above ? ABOVE_PARENT : 0);
-            part.styleData.values.color = BLASTER_FIN;
+            part.styleData.values.color = above ? BLASTER_SEAM : BORDER;
             part.styleData.values.borderWidth = above ? 0 : radius * 0.09;
             part.styleData.values.opacity = above ? 0.7 : 1;
         }

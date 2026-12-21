@@ -169,7 +169,7 @@ export const enum ColorId {
     PoisonGlow = 20,
     Ember = 21,
     BlasterCore = 22,
-    BlasterFin = 23,
+    BlasterSeam = 23,
 }
 
 export const DEFAULT_COLORS: Record<number, number> = {
@@ -196,7 +196,7 @@ export const DEFAULT_COLORS: Record<number, number> = {
     [ColorId.PoisonGlow]: 0x95ff2e,
     [ColorId.Ember]: 0xff852e,
     [ColorId.BlasterCore]: 0xd32b34,
-    [ColorId.BlasterFin]: 0x253942,
+    [ColorId.BlasterSeam]: 0x253942,
 };
 
 export interface BulletDef {
