@@ -1028,7 +1028,7 @@ test("Cell launches on left click, divides once per right press and shows health
     check(2);
 });
 
-test("Cell divides smoothly across the aim axis without a forward kick or sibling knockback", () => {
+test("Cell maintains normal cursor speed from the first step of manual and on-death divisions", () => {
     for (const death of [false, true]) {
         const { game, tank, advance } = skillPlayer(64);
         const cells = () => game.entities.inner.filter(e => e instanceof Bullet && e.tank === tank);
@@ -1050,7 +1050,8 @@ test("Cell divides smoothly across the aim axis without a forward kick or siblin
             advance(PRIMARY);
             const offsets = pair.map(cell => {
                 const dx = cell.positionData.values.x - x, dy = cell.positionData.values.y - y;
-                assert.ok(Math.abs(dx * c + dy * s) < 10);
+                // Bounds both the old two-tick pause and an unwanted launch boost.
+                assert.ok(Math.abs(dx * c + dy * s - i * cell.baseAccel) < 1e-6);
                 return dy * c - dx * s;
             });
             assert.ok(Math.abs(offsets[0] + offsets[1]) < 0.01);
@@ -1061,8 +1062,39 @@ test("Cell divides smoothly across the aim axis without a forward kick or siblin
         assert.ok(Math.abs(gaps[5] - pair[0].physicsData.values.size * 2.2 * 0.9) < 1);
         assert.ok(pair.every(e => !e.spread && !(e.physicsData.values.flags & 8)));
         advance(PRIMARY);
+        for (const cell of pair) {
+            const pos = cell.positionData.values;
+            assert.ok(Math.abs((pos.x - x) * c + (pos.y - y) * s - 6 * cell.baseAccel) < 0.1);
+        }
         assert.ok(pair.every(e => Math.abs(e.velocity.y * c - e.velocity.x * s) < 1));
     }
+});
+
+test("Cell follows turns during division, stops at a nearby cursor and keeps external knockback", () => {
+    const { game, tank, advance } = skillPlayer(64);
+    tank.inputs.mouse.set({ x: 3000, y: 0 });
+    advance(PRIMARY, 12);
+    advance(PRIMARY | RIGHT);
+    const pair = game.entities.inner.filter(e => e instanceof Bullet && e.tank === tank);
+    const center = axis => (pair[0].positionData.values[axis] + pair[1].positionData.values[axis]) / 2;
+    const x = center("x"), y = center("y"), speed = pair[0].baseAccel;
+    for (const [targetX, targetY, expectedX, expectedY] of [
+        [0, 800, 0, speed],
+        [0, -800, 0, 0],
+        [-3, 4, -3, 4],
+        [-3, 4, -3, 4],
+    ]) {
+        tank.inputs.mouse.set({ x: x + targetX, y: y + targetY });
+        advance(PRIMARY);
+        assert.ok(Math.abs(center("x") - x - expectedX) < 1e-6);
+        assert.ok(Math.abs(center("y") - y - expectedY) < 1e-6);
+    }
+    pair[0].addVelocity(0, 6);
+    advance(PRIMARY);
+    // A six-unit hit on just one half shifts their midpoint by three.
+    assert.ok(Math.abs(center("x") - x) < 1e-6);
+    assert.ok(Math.abs(center("y") - y - 4) < 1e-6);
+    assert.ok(pair[0].velocity.x > 5 && Math.abs(pair[1].velocity.x) < 0.1);
 });
 
 test("a quick second Cell division preserves the first separation and responds to steering", () => {
@@ -1074,8 +1106,11 @@ test("a quick second Cell division preserves the first separation and responds t
     advance(PRIMARY | RIGHT);
     const cells = game.entities.inner.filter(e => e instanceof Bullet && e.tank === tank);
     assert.equal(cells.length, 4);
+    const starts = cells.map(e => e.positionData.values.x);
     tank.inputs.mouse.x = -4000;
-    advance(PRIMARY, 5);
+    advance(PRIMARY);
+    assert.ok(cells.every((e, i) => e.positionData.values.x < starts[i] - 0.9 * e.baseAccel));
+    advance(PRIMARY, 4);
     cells.sort((a, b) => a.positionData.values.y - b.positionData.values.y);
     assert.ok(cells.every(e => e.velocity.x < 0 && !e.spread));
     for (let i = 1; i < cells.length; i++) {

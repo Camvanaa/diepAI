@@ -649,16 +649,44 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             onlyTanks(this, 1250 * tank.scaleFactor);
             new CellArmor(this);
         }
+        maintainVelocity(angle, speed) {
+            // Track only propulsion so that a mouse turn never cancels a hit.
+            if (this.spread) {
+                this.spread.driveX += Math.cos(angle) * speed * 0.1;
+                this.spread.driveY += Math.sin(angle) * speed * 0.1;
+            }
+            super.maintainVelocity(angle, speed);
+        }
         applyPhysics() {
             if (this.spread && this.game.tick > this.spawnTick) {
+                const spread = this.spread;
+                let centerX = this.positionData.values.x, centerY = this.positionData.values.y;
                 // A second division inherits the uncompleted part of the first
                 // so the two pairs don't collapse into the same positions.
-                for (let move = this.spread; move; move = move.previous) {
+                for (let move = spread; move; move = move.previous) {
                     const age = this.game.tick - move.start;
-                    const step = spreadProgress(age) - spreadProgress(age - 1);
+                    const previous = spreadProgress(age - 1);
+                    centerX -= move.x * previous;
+                    centerY -= move.y * previous;
+                    const step = spreadProgress(age) - previous;
                     this.positionData.x += move.x * step;
                     this.positionData.y += move.y * step;
                 }
+                // Move the pair's center from the first step. Read fresh input
+                // before physics instead of waiting for the drone launch ramp.
+                const inputs = this.tank.inputs;
+                if (!inputs.deleted && inputs.attemptingShot()) {
+                    const dx = inputs.mouse.x - centerX, dy = inputs.mouse.y - centerY;
+                    const scale = Math.min(1, this.baseAccel / Math.max(1, Math.hypot(dx, dy)));
+                    this.velocity.x += dx * scale - spread.driveX;
+                    this.velocity.y += dy * scale - spread.driveY;
+                    spread.driveX = dx * scale;
+                    spread.driveY = dy * scale;
+                }
+                // Match ObjectEntity.applyPhysics drag. The last step hands
+                // normal velocity back to the drone without stopping again.
+                spread.driveX *= 0.9;
+                spread.driveY *= 0.9;
                 if (this.game.tick - this.spawnTick >= CELL_SPREAD_TICKS) {
                     this.spread = null;
                     this.physicsData.flags &= ~NO_OWN_TEAM_COLLISION;
@@ -706,6 +734,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
                     const offset = side * child.physicsData.values.size * p.spreadRadii[this.generation] * p.ejectionScale;
                     child.spread = {
                         start: this.game.tick, previous: this.spread,
+                        driveX: 0, driveY: 0,
                         x: -Math.sin(facing) * offset, y: Math.cos(facing) * offset,
                     };
                 }
