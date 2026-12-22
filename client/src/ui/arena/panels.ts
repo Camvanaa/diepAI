@@ -34,6 +34,7 @@ const CONTROLS: readonly (string | [string[], string])[] = [
     [["U", "+", "1–8"], "Queue stat points"],
     [["M", "+", "1–8"], "Max out a stat"],
     [["Y"], "Class tree"],
+    [["Tab"], "Petal shop"],
     "Other",
     [["Enter"], "Spawn, continue or chat"],
     [["Home"], "Console"],

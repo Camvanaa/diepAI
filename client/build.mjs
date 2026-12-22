@@ -34,7 +34,13 @@ const withSourceLink = (html) => html.replace("<!-- source link -->", sourceLink
 const nativeHtml = withControlsStyle(fs.readFileSync(path.join(here, "public", "index.html"), "utf8"));
 // The standalone interface style goes into the root page only; the comparison layer keeps the reference HTML.
 const arenaStyle = fs.readFileSync(path.join(here, "public", "arena.css"), "utf8");
-const rootHtml = withSourceLink(nativeHtml).replace("</head>", `<style>${arenaStyle}</style></head>`);
+// Native is served from just / and /app.js. Keep the original high-resolution cards local.
+const shopStyle = await esbuild.build({
+    entryPoints: [path.join(here, "public", "petal-shop.css")],
+    bundle: true, write: false, minify: true,
+    loader: { ".png": "dataurl", ".webp": "dataurl" },
+});
+const rootHtml = withSourceLink(nativeHtml).replace("</head>", `<style>${arenaStyle}\n${shopStyle.outputFiles[0].text}</style></head>`);
 if (!rootHtml.includes("#arena-hud")) throw new Error("Root page is missing the interface style");
 fs.writeFileSync(path.join(outDir, "index.html"), rootHtml);
 for (const asset of ["fonts.css", "ubuntu-700-latin.woff2", "icon.png"]) {

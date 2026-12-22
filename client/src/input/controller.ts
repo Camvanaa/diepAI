@@ -15,6 +15,8 @@ export interface HudHitHandler {
     onEnterPressed(): void;
     onToggleUpgradeTree(): void;
     isChatOpen?(): boolean;
+    isShopOpen?(): boolean;
+    onToggleShop?(): void;
     onOpenChat?(): boolean;
     onCloseChat?(): void;
     hasMenuTarget?(x: number, y: number): boolean;
@@ -124,7 +126,7 @@ export class InputController {
     }
 
     private get overlayOpen(): boolean {
-        return !!this.hud.isConsoleOpen?.() || !!this.hud.isChatOpen?.();
+        return !!this.hud.isConsoleOpen?.() || !!this.hud.isChatOpen?.() || !!this.hud.isShopOpen?.();
     }
 
     private updateDevices(): void {
@@ -139,7 +141,7 @@ export class InputController {
 
         // Track mouse on window so cursor never drops near window edges or DOM badges
         window.addEventListener("pointermove", (e) => {
-            if (e.pointerType === "touch" || this.hud.isChatOpen?.()) return;
+            if (e.pointerType === "touch" || this.hud.isChatOpen?.() || this.hud.isShopOpen?.()) return;
             this.devices.takeDesktop();
             this.mouseScreenX = e.clientX - this.viewLeft;
             this.mouseScreenY = e.clientY - this.viewTop;
@@ -222,6 +224,13 @@ export class InputController {
                 }
                 return;
             }
+            // Tab must also work while the shop's close button owns focus.
+            if (e.code === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && this.net.state.isAlive()
+                && !this.hud.isConsoleOpen() && !this.hud.isTyping() && this.hud.onToggleShop) {
+                e.preventDefault();
+                if (!e.repeat) this.hud.onToggleShop();
+                return;
+            }
             if (this.overlayOpen || this.hud.isTyping() || e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement) {
                 return;
             }
@@ -242,7 +251,6 @@ export class InputController {
             // Keys held before a chat/focus reset must be pressed anew, not resumed by OS repeat.
             if (e.repeat && !this.keys.has(e.code)) return;
             if (
-                (e.code === "Tab" && this.net.state.isAlive()) ||
                 e.code === "Space" ||
                 e.code === "ArrowUp" ||
                 e.code === "ArrowDown" ||

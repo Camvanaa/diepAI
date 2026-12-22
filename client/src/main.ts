@@ -5,6 +5,7 @@ import { ColorPalette } from "./render/colors";
 import { HudRenderer } from "./render/hud";
 import { TextCache } from "./render/textCache";
 import { ArenaHud } from "./ui/arena/arenaHud";
+import { PetalShop } from "./ui/arena/petalShop";
 import { type FrameInputContext, WorldRenderer } from "./render/world";
 import { GameConsole } from "./ui/console";
 import { RoomChat } from "./ui/roomChat";
@@ -82,7 +83,9 @@ async function bootstrap(): Promise<void> {
     let hud!: HudRenderer | ArenaHud;
     let gameConsole!: GameConsole;
     let roomChat: RoomChat | undefined;
+    const shop = mix ? undefined : new PetalShop(stage, () => inputCtrl.resetHeld());
     const toggleConsole = () => {
+        shop?.close();
         roomChat?.close();
         gameConsole.toggle();
         inputCtrl?.resetHeld();
@@ -94,7 +97,10 @@ async function bootstrap(): Promise<void> {
             hud?.refreshServerButtons();
         },
         onStatusChange: (status, detail) => {
-            if (status !== "connected") roomChat?.reset();
+            if (status !== "connected") {
+                roomChat?.reset();
+                shop?.close();
+            }
             if (status === "connecting") {
                 renderer.resetCamera();
                 if (!mix) inputCtrl?.resetHeld(true);
@@ -110,6 +116,7 @@ async function bootstrap(): Promise<void> {
             hud?.updateActiveModeButton();
         },
         onUpdate: (_tick, now) => {
+            if (shop?.isOpen && !net.state.isAlive()) shop.close();
             roomChat?.setAvailable(net.canChat);
             inputCtrl?.onServerUpdate(now);
         },
@@ -183,6 +190,11 @@ async function bootstrap(): Promise<void> {
             isChatOpen: () => roomChat?.isOpen ?? false,
             onOpenChat: () => roomChat?.open() ?? false,
             onCloseChat: () => roomChat?.close(),
+            isShopOpen: () => shop?.isOpen ?? false,
+            onToggleShop: shop && (() => {
+                hud.showClassTree = false;
+                shop.toggle();
+            }),
             onToggleUpgradeTree: () => {
                 hud.showClassTree = !hud.showClassTree;
             },

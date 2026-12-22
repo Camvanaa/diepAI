@@ -79,6 +79,10 @@ Only Auto 3 and Auto 5 scan a square centered on the tank with sides equal to th
 
 Rebuild the patched server and Native client together, then refresh open tabs. Run `node bot/build.mjs --live` and `node --test bot/out/cloaktest.js client/test/tank-pack.test.mjs client/test/render-entity.test.mjs` for model-free checks.
 
+### Petal shop
+
+Press **Tab** while alive in Native to browse the 38 [Legacy petals](https://florrio.wiki.gg/zh/wiki/旧/花瓣) by rarity. Press **Tab** again or **Esc** to close the shop. Tank controls pause while the match continues. The seven equipment slots are empty in this preview. Purchases, stats and passive effects are not implemented.
+
 ### Room chat and AI rooms
 
 To try room chat, open two Native tabs in the same room and spawn in both. Press **Enter** or tap **Chat** to write, **Enter** or **Send** to send, and **Esc** or **×** to close. Typing pauses your tank controls, not the match. Each message is limited to 160 UTF-16 units; the last 50 messages are kept in the current connection only. The chat entry is hidden in the lobby, on death, and on servers without chat support.
