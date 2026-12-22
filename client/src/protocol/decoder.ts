@@ -117,6 +117,14 @@ function decodeCreation(r: PacketReader, key: number, state: WorldState, tick: n
     if (hasScore) ent.score = r.float();
 
     ent.initInterp(now);
+    if (ent.styleFlags & StyleFlags.cell) {
+        const origin = state.cellOrigins.get((ent.styleFlags >>> 12) - 1);
+        if (origin && origin.ownerKey === ent.ownerKey) {
+            ent.division = origin;
+            ent.ixPrev = origin.x;
+            ent.iyPrev = origin.y;
+        }
+    }
 }
 
 function decodeUpdate(r: PacketReader, ent: ClientEntity, tick: number, now: number): void {
@@ -173,7 +181,7 @@ function decodeUpdate(r: PacketReader, ent: ClientEntity, tick: number, now: num
                 ent.teamFlags = r.vu();
                 break;
             case 12:
-                ent.healthFlags = r.vu();
+                ent.updateHealthFlags(r.vu(), now);
                 break;
             case 13: {
                 let idx = -1;
@@ -458,6 +466,7 @@ export function decodePacket(
             state.prevUpdateTime = state.lastUpdateTime || now - 40;
             state.lastUpdateTime = now;
             state.tick = tick;
+            if (state.cellOrigins.size) state.cellOrigins.clear();
 
             const deleteCount = r.vu();
             for (let i = 0; i < deleteCount; ++i) {

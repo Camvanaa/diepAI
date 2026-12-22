@@ -57,8 +57,10 @@ const rooms = (await (await get("/api/servers")).json()).map(room => room.gamemo
 for (const room of ["ffa", "sandbox", "duel1", "duel2", "duel3"]) assert(rooms.includes(room), `missing ${room}`);
 assert.equal(rooms.includes("spec"), site === "sh", "Spec room setting preserved");
 const tanks = await (await get("/api/tanks")).json();
-assert.equal(tanks.filter(Boolean).length, 75);
-assert.deepEqual(tanks.filter(tank => tank?.sandboxOnly).map(tank => tank.id), Array.from({ length: 21 }, (_, i) => 56 + i));
+assert.equal(tanks.filter(Boolean).length, 76);
+assert.deepEqual(tanks.filter(tank => tank?.sandboxOnly).map(tank => tank.id), Array.from({ length: 22 }, (_, i) => 56 + i));
+assert.equal(tanks[77].name, "Slit Shot");
+assert.ok(tanks[3].sandboxUpgrades.includes(77) && !tanks[3].upgrades.includes(77));
 assert.equal(tanks[76].name, "Harasser");
 assert.ok(tanks[9].sandboxUpgrades.includes(76) && !tanks[9].upgrades.includes(76));
 assert.equal(tanks[75].name, "Glider");
@@ -101,7 +103,8 @@ if (frontend) {
     const html = await (await get("/", frontend)).text();
     assert(html.includes("#arena-hud"), "DOM HUD style missing");
     const app = await (await get("/app.js", frontend)).text();
-    assert(app.includes("drawMinimapView") && app.includes("drawLandmineOutline"), "integrated client missing");
+    assert(app.includes("drawMinimapView") && app.includes("drawLandmine") && app.includes("evalGaugeFill")
+        && !app.includes("drawLandmineOutline"), "integrated client missing");
     for (const path of ["/mix/", "/static/", "/mix/config.js", "/loader.js"]) await get(path, frontend);
 }
-console.log(`PASS ${site}: 75 tanks, Sandbox-only Star, Glider and Harasser, NGs1 default (${defaults} rooms), unchanged model library${site === "sh" ? ", chat/Spec preserved" : ""}${frontend ? ", Native/mix/WASM HTTP checks" : ""}`);
+console.log(`PASS ${site}: 76 tanks, Sandbox-only Star, Glider, Harasser and Slit Shot, NGs1 default (${defaults} rooms), unchanged model library${site === "sh" ? ", chat/Spec preserved" : ""}${frontend ? ", Native/mix/WASM HTTP checks" : ""}`);

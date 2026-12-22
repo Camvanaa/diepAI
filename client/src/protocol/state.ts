@@ -3,6 +3,7 @@ import {
     CameraFlags,
     ColorId,
     ComponentBit,
+    HealthFlags,
     StyleFlags,
 } from "./constants";
 
@@ -16,6 +17,7 @@ export interface NotificationItem {
 
 export const NOTIFICATION_FADE_MS = 300;
 const MAX_NOTIFICATIONS = 64;
+const SHIELD_GAIN_MS = 250;
 const INTERP_MS = 100.0; // Official diep.io WASM interpolation window (Func 403 / Func 55 / Func 200)
 const PI = Math.PI;
 const PI2 = Math.PI * 2;
@@ -26,6 +28,10 @@ function clamp01(v: number): number {
 
 function smoothstep(t: number): number {
     return t * t * (3.0 - 2.0 * t);
+}
+
+function gaugeFill(flags: number): number {
+    return ((flags & HealthFlags.gaugeFill) >>> 4) / 255;
 }
 
 function sampleFloat(prev: number, value: number, start: number, now: number): number {
@@ -50,6 +56,15 @@ export interface SampledPose {
     opacity: number;
     health: number;
     borderWidth: number;
+}
+
+export interface CellDivision {
+    ownerKey: number;
+    x: number;
+    y: number;
+    size: number;
+    drawStamp: number;
+    firstKey: number;
 }
 
 /**
@@ -147,6 +162,7 @@ export class ClientEntity {
     public movementSpeed = 0;
 
     // Flat per-field WASM InterpFloat state (prev value + last update timestamp in ms, -1 = uninitialized)
+    private positionInterpMs = INTERP_MS;
     public ixPrev = 0;
     public ixMs = -1;
     public iyPrev = 0;
@@ -163,6 +179,8 @@ export class ClientEntity {
     public ihMs = -1;
     private maxHealthPrev = 1;
     private maxHealthMs = -1;
+    private shieldGain = 0;
+    private shieldGainMs = -1;
     private scorePrev = 0;
     private scoreMs = -1;
     public ibPrev = 7.5;
@@ -189,6 +207,7 @@ export class ClientEntity {
     public renderHealth = 1;
     public renderBorderWidth = 7.5;
     public transformStamp = -1;
+    public division: CellDivision | null = null;
 
     public reset(key: number, mask: number, tick: number, now: number): void {
         this.key = key;
@@ -278,6 +297,7 @@ export class ClientEntity {
         }
 
         this.ixPrev = 0;
+        this.positionInterpMs = INTERP_MS;
         this.ixMs = -1;
         this.iyPrev = 0;
         this.iyMs = -1;
@@ -293,6 +313,8 @@ export class ClientEntity {
         this.ihMs = -1;
         this.maxHealthPrev = 1;
         this.maxHealthMs = -1;
+        this.shieldGain = 0;
+        this.shieldGainMs = -1;
         this.scorePrev = 0;
         this.scoreMs = -1;
         this.ibPrev = 7.5;
@@ -309,10 +331,14 @@ export class ClientEntity {
         this.childrenBelow.length = 0;
         this.childrenAbove.length = 0;
         this.transformStamp = -1;
+        this.division = null;
     }
 
     /** Initialize all InterpFloat slots cleanly on entity creation (Func 403 creation branch). */
     public initInterp(now: number): void {
+        // The server already eases Cell divisions. Use one tick of position
+        // buffering so steering and collisions follow the visible bodies.
+        this.positionInterpMs = this.styleFlags & StyleFlags.cell ? 40 : INTERP_MS;
         this.ixPrev = this.x;
         this.ixMs = now;
         this.iyPrev = this.y;
@@ -342,7 +368,7 @@ export class ClientEntity {
     // --- Exact WASM Func 403 per-field update setters ---
     public updateX(val: number, now: number): void {
         if (this.ixMs >= 0) {
-            const t = clamp01((now - this.ixMs) / INTERP_MS);
+            const t = clamp01((now - this.ixMs) / this.positionInterpMs);
             this.ixPrev = this.ixPrev + (this.x - this.ixPrev) * t;
         } else {
             this.ixPrev = val;
@@ -353,7 +379,7 @@ export class ClientEntity {
 
     public updateY(val: number, now: number): void {
         if (this.iyMs >= 0) {
-            const t = clamp01((now - this.iyMs) / INTERP_MS);
+            const t = clamp01((now - this.iyMs) / this.positionInterpMs);
             this.iyPrev = this.iyPrev + (this.y - this.iyPrev) * t;
         } else {
             this.iyPrev = val;
@@ -406,6 +432,26 @@ export class ClientEntity {
         this.ioMs = now;
     }
 
+    public updateHealthFlags(flags: number, now: number): void {
+        // Only animate increases on an existing shield. Other bits (e.g. a
+        // Landmine warning) can change without restarting the animation.
+        if (!(flags & this.healthFlags & HealthFlags.megaShield)) {
+            this.shieldGainMs = -1;
+        } else if (gaugeFill(flags) > gaugeFill(this.healthFlags)) {
+            this.shieldGain = gaugeFill(flags) - this.evalGaugeFill(now);
+            this.shieldGainMs = now;
+        }
+        this.healthFlags = flags;
+    }
+
+    public evalGaugeFill(now: number): number {
+        const fill = gaugeFill(this.healthFlags);
+        if (this.shieldGainMs < 0 || now >= this.shieldGainMs + SHIELD_GAIN_MS) return fill;
+        const t = clamp01((now - this.shieldGainMs) / SHIELD_GAIN_MS);
+        // Subtract just the unshown gain so hits reduce the visible bar immediately.
+        return Math.max(0, fill - this.shieldGain * (1 - smoothstep(t)));
+    }
+
     public updateHealth(val: number, now: number): void {
         // A redundant wire value must not restart only one half of a full-health tween.
         if (val === this.health) return;
@@ -449,28 +495,28 @@ export class ClientEntity {
     /** Exact WASM Func 55 linear X evaluation at `now`. */
     public evalX(now: number): number {
         if (this.ixMs < 0) return this.x;
-        const t = clamp01((now - this.ixMs) / INTERP_MS);
+        const t = clamp01((now - this.ixMs) / this.positionInterpMs);
         return this.ixPrev + (this.x - this.ixPrev) * t;
     }
 
     /** Exact WASM Func 55 linear Y evaluation at `now`. */
     public evalY(now: number): number {
         if (this.iyMs < 0) return this.y;
-        const t = clamp01((now - this.iyMs) / INTERP_MS);
+        const t = clamp01((now - this.iyMs) / this.positionInterpMs);
         return this.iyPrev + (this.y - this.iyPrev) * t;
     }
 
     /** Exact WASM Func 55 / Func 200 continuous evaluation at timestamp `now` (zero allocations). */
     public sampleAtTime(now: number, out: SampledPose): void {
         if (this.ixMs >= 0) {
-            const t = clamp01((now - this.ixMs) / INTERP_MS);
+            const t = clamp01((now - this.ixMs) / this.positionInterpMs);
             out.x = this.ixPrev + (this.x - this.ixPrev) * t;
         } else {
             out.x = this.x;
         }
 
         if (this.iyMs >= 0) {
-            const t = clamp01((now - this.iyMs) / INTERP_MS);
+            const t = clamp01((now - this.iyMs) / this.positionInterpMs);
             out.y = this.iyPrev + (this.y - this.iyPrev) * t;
         } else {
             out.y = this.y;
@@ -516,6 +562,7 @@ export class ClientEntity {
 }
 
 export class WorldState {
+    public readonly cellOrigins = new Map<number, CellDivision>();
     public entities = new Map<number, ClientEntity>();
     public entityList: ClientEntity[] = [];
     private pool: ClientEntity[] = [];
@@ -549,6 +596,7 @@ export class WorldState {
             this.pool.push(this.entityList[i]);
         }
         this.entities.clear();
+        this.cellOrigins.clear();
         this.entityList.length = 0;
         this.arena = null;
         this.camera = null;
@@ -587,6 +635,17 @@ export class WorldState {
     public deleteEntity(key: number): void {
         const ent = this.entities.get(key);
         if (!ent) return;
+        if (ent.styleFlags & StyleFlags.cell) {
+            // Snapshot the last displayed pose before the pool can reuse it.
+            const drawn = ent.transformStamp >= 0;
+            this.cellOrigins.set(ent.id, {
+                ownerKey: ent.ownerKey,
+                x: drawn ? ent.worldX : ent.evalX(this.lastUpdateTime),
+                y: drawn ? ent.worldY : ent.evalY(this.lastUpdateTime),
+                size: drawn ? ent.renderSize : ent.size,
+                drawStamp: -1, firstKey: 0,
+            });
+        }
         this.entities.delete(key);
         const idx = this.entityList.indexOf(ent);
         if (idx !== -1) {

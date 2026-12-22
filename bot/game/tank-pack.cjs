@@ -50,13 +50,17 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
 
     // Auto 5 and Auto 3 use a ring of turrets. Leave other mini turrets unchanged.
     for (const id of [40, 41]) {
-        live[id].autoTurret = { size: 60.5, speed: 1.25, rangeFactor: 1.25 };
+        live[id].autoTurret = { size: 60.5, speed: 1.25, squareView: true };
     }
 
     // Tri-Angle, Booster and Fighter. The sandbox variants define their own front gun.
     for (const id of [9, 23, 24]) live[id].barrels[0].recoil = 0;
     for (const outer of live[23].barrels.slice(1, 3)) outer.recoil = 0.5;
     for (const side of live[24].barrels.slice(1, 3)) side.reload = live[24].barrels[0].reload;
+
+    // Necromancer claims squares into one shared pool across both barrels.
+    live[17].squareDroneLimit = { base: 22, perReload: 3 };
+    tuneGuns(17, { speed: 0.77 });
 
     // Hybrid and Overtrapper share Overlord's drone speed.
     const overlordSpeed = base[12].barrels.find(barrel => barrel.bullet.type === "drone").bullet.speed;
@@ -159,6 +163,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
         live[id] = { ...tank, sandboxUpgrades: upgrades };
     }
 
+    link(3, [77]);          // Triple Shot → Slit Shot
     link(4, [68]);          // Quad Tank → Fortress
     link(7, [60], 29);      // Machine Gun → Machine Gun II before Sprayer
     link(9, [57, 58, 59, 76]); // Tri-Angle → Auto Tri-Angle, Bomber, Falcon, Harasser

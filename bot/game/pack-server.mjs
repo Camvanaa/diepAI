@@ -27,18 +27,21 @@ function patchWeaponTargeting(replace) {
         size: tuning.size,
         bullet: { ...AutoTurretMiniDefinition.bullet, speed: tuning.speed }
       } : AutoTurretMiniDefinition);
-      if (tuning) base.ai.effectiveRange *= tuning.rangeFactor;`);
+      base.ai.squareView = !!tuning?.squareView;`);
     // Use the same scaled radius for the drone's scan and its owner-distance filter.
     replace("    this.ai.viewRange = 900;\n    this.ai.targetFilter =",
         "    this.ai.viewRange = 900 * (barrel.definition.droneRangeFactor ?? 1);\n    this.ai.targetFilter =");
-    // Subclasses assign their own ranges after AI construction. Apply the bonus once
-    // so spatial queries, drone leash checks and existing locks all use the same radius.
-    replace("    this.viewRange = 1700;", `    this.isWeapon = owner instanceof AutoTurret || owner instanceof Drone;
+    // Only Auto 3 and Auto 5 opt into the camera-width square. Other automatic
+    // weapons keep the previous circular range, including the 10% bonus.
+    replace("    this.viewRange = 1700;", `    this.isTurret = owner instanceof AutoTurret;
+    this.isWeapon = this.isTurret || owner instanceof Drone;
     this.viewRange = 1700;`);
     replace("  findTarget(tick) {", `  set viewRange(base) {
     this.effectiveRange = this.isWeapon ? base * 11 / 10 : base;
   }
-  get viewRange() { return this.effectiveRange; }
+  get viewRange() {
+    return this.squareView ? liveTankMechanics.halfViewWidth(this.owner) : this.effectiveRange;
+  }
   findTarget(tick) {
     const weapon = this.isWeapon;
     if (weapon && liveTankMechanics.suspendTargeting(this)) return null;
@@ -51,17 +54,18 @@ function patchWeaponTargeting(replace) {
     }
     replace("    if (Entity.exists(this.target)) {",
         "    if (Entity.exists(this.target) && (!weapon || liveTankMechanics.isPlayer(this.target))) {");
-    replace("    let closestDistSq = this.viewRange ** 2;", `    let closestDistSq = this.viewRange ** 2;
+    replace("    let closestDistSq = this.viewRange ** 2;", `    let closestDistSq = this.squareView ? Infinity : this.viewRange ** 2;
     let foundPlayer = false;`);
     replace("        if (!this.targetFilter(entity.positionData.values)) continue;",
         `        if (weapon && !liveTankMechanics.isLiveTarget(entity)) continue;
         if (!this.targetFilter(entity.positionData.values)) continue;`);
-    replace("        if (distSq < closestDistSq) {", `        if (weapon && distSq >= this.viewRange ** 2) continue;
+    replace("        if (distSq < closestDistSq) {", `        if (weapon && !liveTankMechanics.inWeaponRange(this, dX, dY)) continue;
         const player = weapon && liveTankMechanics.isPlayer(entity);
         if (foundPlayer && !player) continue;
         if (distSq < closestDistSq || (player && !foundPlayer)) {
           foundPlayer = player;`);
     replace("      this.aimAtTarget();", `      if (this.owner instanceof Drone) liveTankMechanics.aimDrone(this, target);
+      else if (this.isTurret) liveTankMechanics.aimTurret(this, target);
       else this.aimAtTarget();`);
 }
 
@@ -137,6 +141,16 @@ function tankDefinitionsForMode(gamemode) {
     patchDamageIndicator(replace);
     patchWeaponTargeting(replace);
     patchSmasherSkills(replace);
+
+    // Count all claimed squares together so odd Reload levels grant exactly three slots.
+    replace(`      const MAX_DRONES_PER_BARREL = 11 + this.cameraEntity.cameraData.values.statLevels.values[1 /* Reload */];
+      const barrelsToShoot = this.barrels.filter((e) => e.definition.bullet.type === "necrodrone" && e.droneCount < MAX_DRONES_PER_BARREL);
+      if (barrelsToShoot.length) {`,
+        `      const { base, perReload } = this.definition.squareDroneLimit;
+      const reload = this.cameraEntity.cameraData.values.statLevels.values[1 /* Reload */];
+      const barrelsToShoot = this.barrels.filter(b => b.definition.bullet.type === "necrodrone");
+      const claimed = barrelsToShoot.reduce((count, b) => count + b.droneCount, 0);
+      if (barrelsToShoot.length && claimed < base + perReload * reload) {`);
 
     // Harasser fires once per two complete Battleship cycles. Round the base
     // interval first so fractional reloads at levels 3 and 4 don't fire a tick early.
@@ -235,6 +249,15 @@ function tankDefinitionsForMode(gamemode) {
 
     const colorExpr = "entity.styleData.values.color === 2 /* Tank */ && !(entity.relationsData && entity.relationsData.values.team === (camera.cameraData.values.player && camera.cameraData.values.player.relationsData && camera.cameraData.values.player.relationsData.values.team)) ? 15 /* EnemyTank */ : entity.styleData.values.color";
     replace(colorExpr, "liveTankMechanics.packetColor(camera, entity)", 2);
+    // The spatial index predates this tick's divisions. Send both offspring in
+    // the same packet as their visible parent's removal, avoiding a blank frame.
+    const removed = "if (!entitiesInRange.includes(entity.rootParent)) {";
+    replace(removed, `${removed}
+          if (entity.splitChildren) {
+            for (const child of entity.splitChildren) {
+              if (child.hash && !entitiesInRange.includes(child)) entitiesInRange.push(child);
+            }
+          }`);
     if (!bots) return source;
 
     // Resolve human commands from the live table. bot_vs, AI class selection and

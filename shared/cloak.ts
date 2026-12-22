@@ -3,11 +3,11 @@ import { AIState } from "../diepcustom/src/Entity/AI";
 import type ObjectEntity from "../diepcustom/src/Entity/Object";
 import type { Entity } from "../diepcustom/src/Native/Entity";
 
-// An additional bit in the existing style varint. Older clients still get
-// the distance-dependent opacity, even if they don't draw the outline.
+// Existing wire flag for per-viewer Landmine opacity and hidden enemy labels.
 export const LANDMINE_OUTLINE = 1 << 8;
 export const STALKER_SLOWED = 1 << 9;
 const DETECTION_RADIUS = 600;
+const LANDMINE_WARNING_RADIUS = 720;
 const LANDMINE_FADE_SECONDS = 2;
 const CLOAK_FADE_SECONDS = 1.5;
 const CLOAK_SECONDS = 20;
@@ -19,26 +19,26 @@ const STALKER_SLOW_SECONDS = 8;
 const MANAGER_DRONES = 6;
 export const SPECIAL_ACTION = 1 << 12;
 
-/** Cameras and bot observations can still see the fade and a nearby Landmine outline. */
+/** Cameras and bot observations share the same distance-dependent visibility. */
 export function opacityFor(target: ObjectEntity, viewer: Entity | null): number {
     const style = target.styleData.values;
-    // Interpolate to the driver's minimum opacity without flashing at either end.
-    if (viewer && style.opacity < 1) {
+    if (style.opacity === 1) return 1;
+    if (viewer) {
         const tank = viewer as TankBody;
-        if (target === viewer && tank.cloak?.active) {
-            if (tank.definition.name !== "Landmine") return 0.25 + 0.75 * style.opacity;
-            if (style.opacity === 0) return 0.25;
-        }
-        if (target.relationsData.values.owner === viewer && tank.definition?.name === "Manager") {
+        if ((target === viewer && tank.cloak?.active) ||
+            (target.relationsData.values.owner === viewer && tank.definition?.name === "Manager")) {
             return 0.25 + 0.75 * style.opacity;
         }
     }
-    if (!(style.flags & LANDMINE_OUTLINE)) return style.opacity;
+    const mine = target as TankBody;
+    if (!mine.cloak?.active || mine.definition.name !== "Landmine") return style.opacity;
     if (!viewer?.positionData || !viewer.hash || !("isPhysical" in viewer && viewer.isPhysical) ||
         (viewer.healthData && viewer.healthData.values.health <= 0) ||
-        viewer.relationsData?.values.team === target.relationsData.values.team) return 0;
+        viewer.relationsData?.values.team === target.relationsData.values.team) return style.opacity;
     const a = target.positionData.values, b = viewer.positionData.values;
-    return 0.35 * Math.max(0, 1 - Math.hypot(a.x - b.x, a.y - b.y) / DETECTION_RADIUS);
+    // Fade directly to the nearby enemy's visibility floor, including the last tick.
+    const nearby = 0.35 * Math.max(0, 1 - Math.hypot(a.x - b.x, a.y - b.y) / DETECTION_RADIUS);
+    return style.opacity + (1 - style.opacity) * nearby;
 }
 
 /** Automatic weapons lose the lock at activation, even while the tank is fading. */
@@ -64,7 +64,7 @@ export class ActiveCloak {
     }
     get active(): boolean { return this.started >= 0; }
     get warningRadius(): number {
-        return this.active && this.tank.definition.name === "Landmine" ? DETECTION_RADIUS : 0;
+        return this.active && this.tank.definition.name === "Landmine" ? LANDMINE_WARNING_RADIUS : 0;
     }
     get slowed(): boolean {
         return this.tank.definition.name === "Stalker" && this.tank.game.tick < this.slowedUntil;

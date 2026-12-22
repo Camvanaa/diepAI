@@ -105,6 +105,10 @@ async function checkRoom(mode, xor) {
             await expectTank(9, "Tri-Angle");
             upgrade(76);
             await expectTank(76, "Tri-Angle → Harasser through the upgrade tree");
+            command("bot_me", "tripleshot");
+            await expectTank(3, "Triple Shot");
+            upgrade(77);
+            await expectTank(77, "Triple Shot → Slit Shot through the upgrade tree");
         } else {
             for (const id of [71, 73]) await keepTank(15, () => upgrade(id), `Assassin cannot upgrade to ${id} outside Sandbox`);
             await keepTank(15, () => command("bot_me", "glacier"), "bot_me Glacier");
@@ -121,6 +125,10 @@ async function checkRoom(mode, xor) {
             await expectTank(9, "Tri-Angle");
             await keepTank(9, () => upgrade(76), "Harasser upgrade");
             await keepTank(9, () => command("game_set_tank", "Harasser"), "Harasser command");
+            command("bot_me", "tripleshot");
+            await expectTank(3, "Triple Shot");
+            await keepTank(3, () => upgrade(77), "Slit Shot upgrade");
+            await keepTank(3, () => command("game_set_tank", "Slit Shot"), "Slit Shot command");
             command("bot_me", "tank");
             await expectTank(0, "return to Basic");
             if (mode === "ffa") {
@@ -147,7 +155,7 @@ try {
         return rooms.some(room => room.gamemode === "spec");
     }, "test server with a Spec room");
     const tanks = await api("tanks");
-    assert.equal(tanks.filter(Boolean).length, 75, "shared protocol registry: 54 base tanks and 21 additions");
+    assert.equal(tanks.filter(Boolean).length, 76, "shared protocol registry: 54 base tanks and 22 additions");
     const xor = MAGIC_NUM % tanks.filter(Boolean).length;
     const modes = ["sandbox", "duel1", "duel2", "duel3", "spec", "ffa"];
     await Promise.all(modes.map(mode => checkRoom(mode, xor)));
@@ -155,7 +163,7 @@ try {
     const base = JSON.parse(readFileSync(resolve(root, "diepcustom/src/Const/TankDefinitions.json"), "utf8"));
     for (const tank of base.filter(Boolean)) assert.deepEqual(tanks[tank.id].upgrades, tank.upgrades, tank.name);
     const newTanks = tanks.filter(t => t?.sandboxOnly);
-    assert.deepEqual(newTanks.map(t => t.id), Array.from({ length: 21 }, (_, i) => i + 56));
+    assert.deepEqual(newTanks.map(t => t.id), Array.from({ length: 22 }, (_, i) => i + 56));
     const reachable = new Set(), queue = [0];
     for (const id of queue) if (!reachable.has(id)) {
         reachable.add(id);
@@ -170,7 +178,9 @@ try {
     assert.ok(tanks[10].sandboxUpgrades.includes(75));
     assert.equal(tanks[76].name, "Harasser");
     assert.deepEqual(tanks[9].sandboxUpgrades, [23, 24, 57, 58, 59, 76]);
-    console.log("PASS catalog: old tree preserved; all 21 additions marked Sandbox-only (20 in its tree)");
+    assert.equal(tanks[77].name, "Slit Shot");
+    assert.deepEqual(tanks[3].sandboxUpgrades, [2, 14, 42, 77]);
+    console.log("PASS catalog: old tree preserved; all 22 additions marked Sandbox-only (21 in its tree)");
 } finally {
     proc.kill();
 }
