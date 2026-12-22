@@ -22,7 +22,7 @@
 
 ## 怎样修改坦克数值
 
-在 [SandboxTankDefinitions.json](bot/game/SandboxTankDefinitions.json) 里搜索车名，例如 `"name": "Flame Thrower"`。这里按 ID 排列了 56–76 共 21 辆沙盒车，字段顺序与原版坦克表一致。`/api/tanks` 现在共返回 75 辆车。升级指令的编码取决于车型总数，更新后需刷新已打开的游戏页面。
+在 [SandboxTankDefinitions.json](bot/game/SandboxTankDefinitions.json) 里搜索车名，例如 `"name": "Flame Thrower"`。这里按 ID 排列了 56–77 共 22 辆沙盒车，字段顺序与原版坦克表一致。`/api/tanks` 现在共返回 76 辆车。升级指令的编码取决于车型总数，更新后需刷新已打开的游戏页面。
 
 | 想修改的内容 | 对应字段或文件 |
 | --- | --- |
@@ -38,6 +38,7 @@
 
 - 所有玩家车型的基础最大血量增加 50，等级与配点加成不变。普通车为 100，Overtrapper 和大多数沙盒车为 122，Auto Smasher 和 Cell 为 170，Mega Smasher 为 230。沙盒 JSON 已含这 50 点，原版车在 `tank-pack.cjs` 中统一增加。
 - Triplet 子弹生命系数为 0.8，Penta Shot 和 Triple Twin 为 0.9，三者伤害系数均为 0.65。Spread Shot 的装填间隔系数从 2 降至 1.75。
+- Split Shot（ID 77）在沙盒中由 45 级 Triple Shot 升级。中炮和最外侧双炮交替发射 Penta Shot 大弹（穿透 0.9、伤害 0.65、弹速 1）。左右各有两根小炮，分侧成对跟射 Gunner 小弹（穿透 0.45、伤害 0.5、弹速 1.1、受击退 0.6）。每轮共 3 大弹、4 小弹。
 - Octo Tank 八根炮管的子弹伤害系数均为 0.7。Quad Tank 和 Fortress 各有四根普通子弹炮管，伤害系数均为 0.85。Fortress 的四根陷阱炮管保留 0.7 的伤害系数。
 - Streamliner 弹速系数为 1.25，后坐力为 0.25。Fortress 的四根子弹炮管从 95 缩短至 85.5，陷阱炮管不变。
 - Sniper、Assassin、Stalker、Ranger 和 Hunter 弹速系数均为 1.6。前三者的子弹受击退系数为 0.3，Ranger 为 0.15，Ranger 的视野系数为 0.6。

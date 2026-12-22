@@ -163,6 +163,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
         live[id] = { ...tank, sandboxUpgrades: upgrades };
     }
 
+    link(3, [77]);          // Triple Shot → Split Shot
     link(4, [68]);          // Quad Tank → Fortress
     link(7, [60], 29);      // Machine Gun → Machine Gun II before Sprayer
     link(9, [57, 58, 59, 76]); // Tri-Angle → Auto Tri-Angle, Bomber, Falcon, Harasser

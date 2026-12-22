@@ -106,6 +106,47 @@ test("multi-barrel tanks apply the new projectile stats and timings to every int
     assert.deepEqual(tanks[68].barrels.map(b => b.size), [60, 60, 60, 60, 85.5, 85.5, 85.5, 85.5]);
 });
 
+test("Split Shot uses Penta Shot rounds at the center and edges, with Gunner pairs in between", () => {
+    const guns = tanks[77].barrels;
+    assert.deepEqual(guns.map(g => g.angle), [-18, 18, -12, 12, -6, 6, 0].map(deg => deg * Math.PI / 180));
+    assert.deepEqual(guns.map(g => g.size), [92, 92, 97, 97, 102, 102, 107]);
+    assert.deepEqual(guns.map(g => g.offset), [-10, 10, -13, 13, -10, 10, 0]);
+    const references = [14, 14, 20, 20, 20, 20, 14];
+    for (const [index, gun] of guns.entries()) {
+        const source = tanks[references[index]].barrels[0];
+        assert.deepEqual(gun.bullet, source.bullet);
+        assert.equal(gun.width, source.width);
+        assert.equal(gun.reload, source.reload);
+        assert.equal(gun.recoil, source.recoil);
+    }
+    for (const points of [0, 7]) {
+        const { tank, run, fired } = spawn(77);
+        for (const stat of [1, 2, 3, 4]) tank.cameraEntity.setStat(stat, points);
+        run(0, 2);
+        assert.equal(fired().length, 0);
+        const cycle = Math.ceil(tank.reloadTime);
+        run(PRIMARY, cycle);
+        const shots = fired();
+        assert.equal(shots.length, 7);
+        const order = shots.map(shot => tank.barrels.indexOf(shot.barrelEntity));
+        assert.deepEqual(order, [6, 3, 5, 0, 1, 2, 4]);
+        for (const [index, shot] of shots.entries()) {
+            const source = tanks[references[order[index]]].barrels[0];
+            assert.equal(shot.physicsData.values.size, source.width * tank.scaleFactor / 2);
+            assert.equal(shot.baseAccel, (20 + 3 * points) * source.bullet.speed);
+            assert.equal(shot.healthData.values.maxHealth, (2 + 1.5 * points) * source.bullet.health);
+            assert.equal(shot.damagePerTick, (7 + 3 * points) * source.bullet.damage);
+            assert.equal(shot.physicsData.values.absorbtionFactor, source.bullet.absorbtionFactor);
+        }
+        for (const i of [1, 3, 5]) {
+            assert.ok(shots[i].spawnTick > shots[i - 1].spawnTick);
+            assert.equal(shots[i].spawnTick, shots[i + 1].spawnTick);
+        }
+        run(PRIMARY, cycle);
+        assert.equal(fired().length, 14);
+    }
+});
+
 test("Fortress deals 0.85x damage with its four guns and keeps 0.7x on its four traps", () => {
     for (const points of [0, 7]) {
         const { tank, fired } = spawn(68);
@@ -1701,6 +1742,10 @@ function sandboxUpgradeAt45(from, to) {
     }
     return tank;
 }
+
+test("Split Shot is a level 45 Sandbox upgrade only from Triple Shot, including the wire upgrade", () => {
+    assert.equal(sandboxUpgradeAt45(3, 77).definition.name, "Split Shot");
+});
 
 test("Harasser is a level 45 Sandbox upgrade only from Tri-Angle, including the wire upgrade", () => {
     assert.equal(sandboxUpgradeAt45(9, 76).definition.name, "Harasser");
