@@ -206,8 +206,7 @@ export class WorldRenderer {
             const origin = ent.division;
             const t = clamp01(ageMs / CELL_SPLIT_MS);
             const u = t * t * (3 - 2 * t);
-            lx = origin.x + (lx - origin.x) * u;
-            ly = origin.y + (ly - origin.y) * u;
+            // The server moves both bodies apart. Ease only their appearance.
             ent.renderSize = origin.size + (pose.size - origin.size) * u;
             ent.overlayOpacity *= clamp01((t - 0.8) * 5);
             if (t === 1) ent.division = null;

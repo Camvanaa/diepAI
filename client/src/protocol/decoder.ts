@@ -119,7 +119,11 @@ function decodeCreation(r: PacketReader, key: number, state: WorldState, tick: n
     ent.initInterp(now);
     if (ent.styleFlags & StyleFlags.cell) {
         const origin = state.cellOrigins.get((ent.styleFlags >>> 12) - 1);
-        if (origin && origin.ownerKey === ent.ownerKey) ent.division = origin;
+        if (origin && origin.ownerKey === ent.ownerKey) {
+            ent.division = origin;
+            ent.ixPrev = origin.x;
+            ent.iyPrev = origin.y;
+        }
     }
 }
 

@@ -1028,18 +1028,59 @@ test("Cell launches on left click, divides once per right press and shows health
     check(2);
 });
 
-test("Cell scales both ejection offsets and the split impulse by 90%", t => {
-    t.mock.method(Math, "random", () => 0.75);
-    const { step, fired } = cellFixture();
-    step(PRIMARY);
-    const parent = fired()[0];
-    const { x, y } = parent.positionData.values;
-    parent.destroy();
-    assert.equal(fired().length, 2);
-    for (const cell of fired()) {
-        assert.equal(cell.positionData.values.x - x, 56.25);
-        assert.equal(cell.positionData.values.y - y, 56.25);
-        assert.ok(Math.abs(cell.velocity.magnitude - 45) < 1e-6);
+test("Cell divides smoothly across the aim axis without a forward kick or sibling knockback", () => {
+    for (const death of [false, true]) {
+        const { game, tank, advance } = skillPlayer(64);
+        const cells = () => game.entities.inner.filter(e => e instanceof Bullet && e.tank === tank);
+        tank.inputs.mouse.set({ x: 3000, y: 4000 });
+        advance(PRIMARY, 12);
+        if (death) cells()[0].healthData.health = 0;
+        advance(death ? PRIMARY : PRIMARY | RIGHT);
+        const pair = cells();
+        assert.equal(pair.length, 2);
+        const { x, y } = pair[0].positionData.values;
+        const angle = Math.atan2(4000 - y, 3000 - x), c = Math.cos(angle), s = Math.sin(angle);
+        for (const cell of pair) {
+            assert.equal(cell.positionData.values.x, x);
+            assert.equal(cell.positionData.values.y, y);
+            assert.equal(cell.velocity.magnitude, 0);
+        }
+        const gaps = [0];
+        for (let i = 1; i <= 5; ++i) {
+            advance(PRIMARY);
+            const offsets = pair.map(cell => {
+                const dx = cell.positionData.values.x - x, dy = cell.positionData.values.y - y;
+                assert.ok(Math.abs(dx * c + dy * s) < 10);
+                return dy * c - dx * s;
+            });
+            assert.ok(Math.abs(offsets[0] + offsets[1]) < 0.01);
+            gaps.push(Math.abs(offsets[0]));
+            assert.ok(gaps[i] > gaps[i - 1]);
+        }
+        assert.ok(gaps[1] < gaps[3] - gaps[2] && gaps[5] - gaps[4] < gaps[3] - gaps[2]);
+        assert.ok(Math.abs(gaps[5] - pair[0].physicsData.values.size * 2.2 * 0.9) < 1);
+        assert.ok(pair.every(e => !e.spread && !(e.physicsData.values.flags & 8)));
+        advance(PRIMARY);
+        assert.ok(pair.every(e => Math.abs(e.velocity.y * c - e.velocity.x * s) < 1));
+    }
+});
+
+test("a quick second Cell division preserves the first separation and responds to steering", () => {
+    const { game, tank, advance } = skillPlayer(64);
+    tank.inputs.mouse.set({ x: 4000, y: 0 });
+    advance(PRIMARY, 12);
+    advance(PRIMARY | RIGHT);
+    advance(PRIMARY);
+    advance(PRIMARY | RIGHT);
+    const cells = game.entities.inner.filter(e => e instanceof Bullet && e.tank === tank);
+    assert.equal(cells.length, 4);
+    tank.inputs.mouse.x = -4000;
+    advance(PRIMARY, 5);
+    cells.sort((a, b) => a.positionData.values.y - b.positionData.values.y);
+    assert.ok(cells.every(e => e.velocity.x < 0 && !e.spread));
+    for (let i = 1; i < cells.length; i++) {
+        const gap = cells[i].positionData.values.y - cells[i - 1].positionData.values.y;
+        assert.ok(gap > cells[i].physicsData.values.size * 2);
     }
 });
 
@@ -1146,13 +1187,13 @@ test("only Auto 3 and Auto 5 get longer and faster ring turrets", () => {
             assert.equal(turret.definition.size, count > 1 ? 60.5 : 55);
             assert.equal(turret.bulletAccel, count > 1 ? 25 : 24);
             assert.equal(turret.definition.bullet.absorbtionFactor, 1);
-            assert.equal(ai.viewRange, 960 / tank.cameraEntity.cameraData.values.FOV);
+            assert.equal(ai.viewRange, count > 1 ? 960 / tank.cameraEntity.cameraData.values.FOV : 1870);
         }
     }
 });
 
-test("turrets scan a square as wide as the horizontal view, including corners, and follow FOV changes", () => {
-    for (const id of [39, 40, 41, 44, 50]) {
+test("Auto 5 and Auto 3 scan a square as wide as the horizontal view and follow FOV changes", () => {
+    for (const id of [40, 41]) {
         const { tank, ai, scan, player, place } = targetingFixture(id);
         const camera = tank.cameraEntity.cameraData.values;
         const half = 960 / camera.FOV;
@@ -1193,9 +1234,10 @@ test("turret fire intercepts crossing, approaching and receding players using ac
     }
 });
 
-test("drones acquire and drop targets at their own circular range limits", () => {
-    for (const [id, radius] of [[12, 990], [25, 1485], [52, 990], [72, 990], [48, 2200]]) {
-        const { ai, scan, player, place } = targetingFixture(id, id === 48 ? PRIMARY : 0);
+test("other turrets and drones keep their circular range limits independently of FOV", () => {
+    for (const [id, radius] of [[39, 1870], [44, 1870], [50, 1870], [12, 990], [25, 1485], [52, 990], [72, 990], [48, 2200]]) {
+        const { tank, ai, scan, player, place } = targetingFixture(id, id === 48 ? PRIMARY : 0);
+        tank.cameraEntity.cameraData.values.FOV *= 0.8;
         assert.equal(ai.viewRange, radius, tanks[id].name);
         const enemy = player(radius - 1);
         assert.ok(scan() === enemy, tanks[id].name);

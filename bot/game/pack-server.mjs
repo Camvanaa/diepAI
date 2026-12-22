@@ -26,20 +26,21 @@ function patchWeaponTargeting(replace) {
         ...AutoTurretMiniDefinition,
         size: tuning.size,
         bullet: { ...AutoTurretMiniDefinition.bullet, speed: tuning.speed }
-      } : AutoTurretMiniDefinition);`);
+      } : AutoTurretMiniDefinition);
+      base.ai.squareView = !!tuning?.squareView;`);
     // Use the same scaled radius for the drone's scan and its owner-distance filter.
     replace("    this.ai.viewRange = 900;\n    this.ai.targetFilter =",
         "    this.ai.viewRange = 900 * (barrel.definition.droneRangeFactor ?? 1);\n    this.ai.targetFilter =");
-    // Mounted weapons follow the camera's current horizontal span. Drones keep
-    // their individual circular ranges, including the 10% bonus.
+    // Only Auto 3 and Auto 5 opt into the camera-width square. Other automatic
+    // weapons keep the previous circular range, including the 10% bonus.
     replace("    this.viewRange = 1700;", `    this.isTurret = owner instanceof AutoTurret;
     this.isWeapon = this.isTurret || owner instanceof Drone;
     this.viewRange = 1700;`);
     replace("  findTarget(tick) {", `  set viewRange(base) {
-    this.effectiveRange = this.isWeapon && !this.isTurret ? base * 11 / 10 : base;
+    this.effectiveRange = this.isWeapon ? base * 11 / 10 : base;
   }
   get viewRange() {
-    return this.isTurret ? liveTankMechanics.halfViewWidth(this.owner) : this.effectiveRange;
+    return this.squareView ? liveTankMechanics.halfViewWidth(this.owner) : this.effectiveRange;
   }
   findTarget(tick) {
     const weapon = this.isWeapon;
@@ -53,7 +54,7 @@ function patchWeaponTargeting(replace) {
     }
     replace("    if (Entity.exists(this.target)) {",
         "    if (Entity.exists(this.target) && (!weapon || liveTankMechanics.isPlayer(this.target))) {");
-    replace("    let closestDistSq = this.viewRange ** 2;", `    let closestDistSq = this.isTurret ? Infinity : this.viewRange ** 2;
+    replace("    let closestDistSq = this.viewRange ** 2;", `    let closestDistSq = this.squareView ? Infinity : this.viewRange ** 2;
     let foundPlayer = false;`);
     replace("        if (!this.targetFilter(entity.positionData.values)) continue;",
         `        if (weapon && !liveTankMechanics.isLiveTarget(entity)) continue;

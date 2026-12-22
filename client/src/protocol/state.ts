@@ -162,6 +162,7 @@ export class ClientEntity {
     public movementSpeed = 0;
 
     // Flat per-field WASM InterpFloat state (prev value + last update timestamp in ms, -1 = uninitialized)
+    private positionInterpMs = INTERP_MS;
     public ixPrev = 0;
     public ixMs = -1;
     public iyPrev = 0;
@@ -296,6 +297,7 @@ export class ClientEntity {
         }
 
         this.ixPrev = 0;
+        this.positionInterpMs = INTERP_MS;
         this.ixMs = -1;
         this.iyPrev = 0;
         this.iyMs = -1;
@@ -334,6 +336,9 @@ export class ClientEntity {
 
     /** Initialize all InterpFloat slots cleanly on entity creation (Func 403 creation branch). */
     public initInterp(now: number): void {
+        // The server already eases Cell divisions. Use one tick of position
+        // buffering so steering and collisions follow the visible bodies.
+        this.positionInterpMs = this.styleFlags & StyleFlags.cell ? 40 : INTERP_MS;
         this.ixPrev = this.x;
         this.ixMs = now;
         this.iyPrev = this.y;
@@ -363,7 +368,7 @@ export class ClientEntity {
     // --- Exact WASM Func 403 per-field update setters ---
     public updateX(val: number, now: number): void {
         if (this.ixMs >= 0) {
-            const t = clamp01((now - this.ixMs) / INTERP_MS);
+            const t = clamp01((now - this.ixMs) / this.positionInterpMs);
             this.ixPrev = this.ixPrev + (this.x - this.ixPrev) * t;
         } else {
             this.ixPrev = val;
@@ -374,7 +379,7 @@ export class ClientEntity {
 
     public updateY(val: number, now: number): void {
         if (this.iyMs >= 0) {
-            const t = clamp01((now - this.iyMs) / INTERP_MS);
+            const t = clamp01((now - this.iyMs) / this.positionInterpMs);
             this.iyPrev = this.iyPrev + (this.y - this.iyPrev) * t;
         } else {
             this.iyPrev = val;
@@ -490,28 +495,28 @@ export class ClientEntity {
     /** Exact WASM Func 55 linear X evaluation at `now`. */
     public evalX(now: number): number {
         if (this.ixMs < 0) return this.x;
-        const t = clamp01((now - this.ixMs) / INTERP_MS);
+        const t = clamp01((now - this.ixMs) / this.positionInterpMs);
         return this.ixPrev + (this.x - this.ixPrev) * t;
     }
 
     /** Exact WASM Func 55 linear Y evaluation at `now`. */
     public evalY(now: number): number {
         if (this.iyMs < 0) return this.y;
-        const t = clamp01((now - this.iyMs) / INTERP_MS);
+        const t = clamp01((now - this.iyMs) / this.positionInterpMs);
         return this.iyPrev + (this.y - this.iyPrev) * t;
     }
 
     /** Exact WASM Func 55 / Func 200 continuous evaluation at timestamp `now` (zero allocations). */
     public sampleAtTime(now: number, out: SampledPose): void {
         if (this.ixMs >= 0) {
-            const t = clamp01((now - this.ixMs) / INTERP_MS);
+            const t = clamp01((now - this.ixMs) / this.positionInterpMs);
             out.x = this.ixPrev + (this.x - this.ixPrev) * t;
         } else {
             out.x = this.x;
         }
 
         if (this.iyMs >= 0) {
-            const t = clamp01((now - this.iyMs) / INTERP_MS);
+            const t = clamp01((now - this.iyMs) / this.positionInterpMs);
             out.y = this.iyPrev + (this.y - this.iyPrev) * t;
         } else {
             out.y = this.y;

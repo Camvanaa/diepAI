@@ -10,6 +10,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
     const CELL = 1 << 11; // The next 16 style bits briefly identify the cell that divided.
+    const NO_OWN_TEAM_COLLISION = 8, CAN_ESCAPE_ARENA = 256;
     const TAU = 2 * Math.PI;
     const EMBER = 21, BLASTER_CORE = 22, BLASTER_SEAM = 23;
     const EMBER_SCALES = [1, 0.6, 0.8, 0.45];
@@ -443,7 +444,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     }
 
     function inWeaponRange(ai, dx, dy) {
-        return ai.isTurret ? Math.max(Math.abs(dx), Math.abs(dy)) < ai.viewRange
+        return ai.squareView ? Math.max(Math.abs(dx), Math.abs(dy)) < ai.viewRange
             : dx * dx + dy * dy < ai.viewRange ** 2;
     }
 
@@ -615,6 +616,14 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         }
     }
 
+    // Five movement steps and one client interpolation tick span the 240 ms
+    // division. Displace sideways independently of steering and knockback.
+    const CELL_SPREAD_TICKS = 5;
+    function spreadProgress(age) {
+        const t = Math.min(1, age / CELL_SPREAD_TICKS);
+        return t * t * (3 - 2 * t);
+    }
+
     class SplittingCell extends Drone {
         constructor(barrel, tank, definition, angle, generation = 0, family = { live: 0 }) {
             super(barrel, tank, definition, angle);
@@ -640,10 +649,28 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             onlyTanks(this, 1250 * tank.scaleFactor);
             new CellArmor(this);
         }
+        applyPhysics() {
+            if (this.spread && this.game.tick > this.spawnTick) {
+                // A second division inherits the uncompleted part of the first
+                // so the two pairs don't collapse into the same positions.
+                for (let move = this.spread; move; move = move.previous) {
+                    const age = this.game.tick - move.start;
+                    const step = spreadProgress(age) - spreadProgress(age - 1);
+                    this.positionData.x += move.x * step;
+                    this.positionData.y += move.y * step;
+                }
+                if (this.game.tick - this.spawnTick >= CELL_SPREAD_TICKS) {
+                    this.spread = null;
+                    this.physicsData.flags &= ~NO_OWN_TEAM_COLLISION;
+                }
+            }
+            super.applyPhysics();
+        }
         tick(tick) {
             if (!this.hash) return;
-            // A child can tick immediately after creation. Consume each click
-            // only on cells that already existed before this tick.
+            // Entity ID reuse can give just one sibling a tick on creation.
+            // Update its guards without applying an extra steering impulse.
+            if (this.generation && tick === this.spawnTick) return ObjectEntity.prototype.tick.call(this, tick);
             if (this.generation && tick === this.spawnTick + 1) this.styleData.flags &= ~(0xffff << 12);
             if (tick > this.spawnTick && rightPressed(this) && alive(this) && this.canSplit()) {
                 this.destroy();
@@ -661,16 +688,26 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             const barrel = this.barrelEntity, p = barrel.definition.bullet.splitParams;
             if (animate && !this.deletionAnimation && this.canSplit()) {
                 const { x, y, angle } = this.positionData.values;
+                const inputs = this.tank.inputs;
+                const dx = inputs.mouse.x - x, dy = inputs.mouse.y - y;
+                const manual = inputs.attemptingShot() || inputs.attemptingRepel();
+                const facing = manual && dx * dx + dy * dy > 1 ? Math.atan2(dy, dx) : angle;
                 this.splitChildren = [];
                 for (let i = 0; i < p.splitBulletCount; ++i) {
-                    const aim = angle + (i - (p.splitBulletCount - 1) / 2) * p.splitAngle;
-                    const child = new SplittingCell(barrel, this.tank, this.tankDefinition, aim, this.generation + 1, this.family);
+                    const child = new SplittingCell(barrel, this.tank, this.tankDefinition, facing, this.generation + 1, this.family);
                     child.styleData.values.flags |= (this.id + 1) << 12;
                     this.splitChildren.push(child);
-                    child.positionData.values.x = x + (Math.random() - 0.5) * 250 * p.ejectionScale;
-                    child.positionData.values.y = y + (Math.random() - 0.5) * 250 * p.ejectionScale;
-                    child.setVelocity(aim, 50 * p.ejectionScale);
+                    child.positionData.values.x = x;
+                    child.positionData.values.y = y;
                     child.baseSpeed = 0;
+                    // Suppress random sibling knockback while their bodies overlap.
+                    child.physicsData.values.flags |= NO_OWN_TEAM_COLLISION;
+                    const side = 2 * i - (p.splitBulletCount - 1);
+                    const offset = side * child.physicsData.values.size * p.spreadRadii[this.generation] * p.ejectionScale;
+                    child.spread = {
+                        start: this.game.tick, previous: this.spread,
+                        x: -Math.sin(facing) * offset, y: Math.cos(facing) * offset,
+                    };
                 }
                 animate = false;
             }
@@ -823,7 +860,6 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     // spaced ring around the body, up to 1 + Health Regen. Triangles gain half of what each Body
     // Damage and Max Health point gives the body; the ring turns with the movement speed.
     const BODY_DAMAGE = 5, MAX_HEALTH = 6, HEALTH_REGEN = 7;
-    const NO_OWN_TEAM_COLLISION = 8, CAN_ESCAPE_ARENA = 256;
     const RING_PADDING = 55 * Math.SQRT1_2;
     const rings = new WeakMap();
     const ringOf = (tank) => {

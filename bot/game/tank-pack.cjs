@@ -50,7 +50,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
 
     // Auto 5 and Auto 3 use a ring of turrets. Leave other mini turrets unchanged.
     for (const id of [40, 41]) {
-        live[id].autoTurret = { size: 60.5, speed: 1.25 };
+        live[id].autoTurret = { size: 60.5, speed: 1.25, squareView: true };
     }
 
     // Tri-Angle, Booster and Fighter. The sandbox variants define their own front gun.

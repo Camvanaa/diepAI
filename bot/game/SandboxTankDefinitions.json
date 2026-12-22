@@ -1066,7 +1066,7 @@
                         "maxSplitCount": 2,
                         "splitBulletCount": 2,
                         "ejectionScale": 0.9,
-                        "splitAngle": 0.52359877,
+                        "spreadRadii": [2.2, 1.55],
                         "sizeRatio": 0.75
                     }
                 }

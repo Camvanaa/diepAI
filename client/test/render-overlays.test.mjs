@@ -266,7 +266,7 @@ test('Cell offspring start together, share one pinching membrane and reach their
     const division = { x: 0, y: 0, size: 80, drawStamp: -1, firstKey: 0 };
     const pair = [-1, 1].map(side => {
         const cell = state.acquireEntity(key(4 + side), (1 << 3) | (1 << 10) | (1 << 11), 1, 100);
-        Object.assign(cell, { sides: 1, color: 2, x: side * 90, size: 60, division });
+        Object.assign(cell, { sides: 1, color: 2, styleFlags: 1 | (1 << 11), x: 0, size: 60, division });
         cell.initInterp(100);
         return cell;
     });
@@ -279,8 +279,14 @@ test('Cell offspring start together, share one pinching membrane and reach their
     };
     assert.equal(draw(100), 0);
     assert.ok(pair.every(e => e.worldX === 0 && e.renderSize === 80));
+    // The server already sends eased positions. Follow each over one tick
+    // without a second position easing pass or a delayed steering response.
+    pair[0].updateX(-45, 180);
+    pair[1].updateX(45, 180);
     assert.equal(draw(220), 4);
-    assert.ok(pair.every(e => e.worldX === e.x / 2 && e.renderSize === 70));
+    assert.ok(pair.every(e => e.worldX === e.x && e.renderSize === 70));
+    pair[0].updateX(-90, 300);
+    pair[1].updateX(90, 300);
     assert.equal(draw(340), 0);
     assert.ok(pair.every(e => e.worldX === e.x && e.renderSize === 60 && e.division === null));
 });
