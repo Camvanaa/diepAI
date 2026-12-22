@@ -106,7 +106,7 @@ test("multi-barrel tanks apply the new projectile stats and timings to every int
     assert.deepEqual(tanks[68].barrels.map(b => b.size), [60, 60, 60, 60, 85.5, 85.5, 85.5, 85.5]);
 });
 
-test("Split Shot keeps 0.9 penetration and 0.55 damage on large rounds and reloads small pairs at 1.75x intervals", () => {
+test("Slit Shot keeps 0.9 penetration and 0.55 damage on large rounds and reloads small pairs at 1.75x intervals", () => {
     const guns = tanks[77].barrels;
     assert.deepEqual(guns.map(g => g.angle), [-18, 18, -12, 12, -6, 6, 0].map(deg => deg * Math.PI / 180));
     assert.deepEqual(guns.map(g => g.size), [92, 92, 97, 97, 102, 102, 107]);
@@ -1028,6 +1028,44 @@ test("Cell launches on left click, divides once per right press and shows health
     check(2);
 });
 
+test("Cell scales both ejection offsets and the split impulse by 90%", t => {
+    t.mock.method(Math, "random", () => 0.75);
+    const { step, fired } = cellFixture();
+    step(PRIMARY);
+    const parent = fired()[0];
+    const { x, y } = parent.positionData.values;
+    parent.destroy();
+    assert.equal(fired().length, 2);
+    for (const cell of fired()) {
+        assert.equal(cell.positionData.values.x - x, 56.25);
+        assert.equal(cell.positionData.values.y - y, 56.25);
+        assert.ok(Math.abs(cell.velocity.magnitude - 45) < 1e-6);
+    }
+});
+
+test("Cell sends each pair with its own parent pose on the same tick, even on a rapid second split", () => {
+    const { tank, state, advance } = skillPlayer(64);
+    const cells = () => state.entityList.filter(e => e.ownerKey === state.camera.playerKey && e.sides === 1);
+    tank.inputs.mouse.x = 1200;
+    advance(PRIMARY, 12);
+    assert.equal(cells().length, 1);
+    assert.equal(cells()[0].division, null);
+    for (const count of [2, 4]) {
+        const sizes = cells().map(e => e.size);
+        advance(RIGHT);
+        assert.equal(cells().length, count);
+        const origins = new Set(cells().map(e => e.division));
+        assert.equal(origins.size, count / 2);
+        for (const origin of origins) {
+            assert.ok(origin && sizes.includes(origin.size));
+            assert.equal(cells().filter(e => e.division === origin).length, 2);
+        }
+        advance();
+        assert.equal(state.cellOrigins.size, 0);
+        assert.ok(cells().every(e => origins.has(e.division) && !(e.styleFlags >>> 12)));
+    }
+});
+
 test("Cell steers every generation with left click and returns to AI without repelling", () => {
     const { tank, step, fired } = cellFixture();
     step(PRIMARY);
@@ -1108,19 +1146,63 @@ test("only Auto 3 and Auto 5 get longer and faster ring turrets", () => {
             assert.equal(turret.definition.size, count > 1 ? 60.5 : 55);
             assert.equal(turret.bulletAccel, count > 1 ? 25 : 24);
             assert.equal(turret.definition.bullet.absorbtionFactor, 1);
-            assert.equal(ai.viewRange, count > 1 ? 2337.5 : 1870);
+            assert.equal(ai.viewRange, 960 / tank.cameraEntity.cameraData.values.FOV);
         }
     }
 });
 
-test("turrets and drones acquire and drop targets at their own range limits", () => {
-    for (const [id, radius] of [[39, 1870], [40, 2337.5], [41, 2337.5], [50, 1870], [12, 990], [25, 1485], [52, 990], [72, 990], [48, 2200]]) {
+test("turrets scan a square as wide as the horizontal view, including corners, and follow FOV changes", () => {
+    for (const id of [39, 40, 41, 44, 50]) {
+        const { tank, ai, scan, player, place } = targetingFixture(id);
+        const camera = tank.cameraEntity.cameraData.values;
+        const half = 960 / camera.FOV;
+        const enemy = player(half - 1);
+        for (const sign of [-1, 1]) {
+            place(enemy, half - 1, sign * (half - 1));
+            assert.ok(scan() === enemy, tanks[id].name);
+            place(enemy, half - 1, sign * (half + 1));
+            assert.ok(scan(1) === null && scan() === null);
+        }
+        place(enemy, half + 1);
+        assert.ok(scan() === null);
+        camera.FOV *= 0.9;
+        assert.equal(ai.viewRange, 960 / camera.FOV);
+        assert.ok(scan() === enemy);
+    }
+});
+
+test("turret fire intercepts crossing, approaching and receding players using actual bullet motion", t => {
+    t.mock.method(Math, "random", () => 0.5);
+    for (const [id, distance, vx, vy] of [[39, 900, 0, 9], [39, 1200, 5, -10], [39, 1750, -5, 12],
+        [40, 1000, 0, 9], [41, 1000, 0, 9], [44, 1500, 0, -12], [50, 1000, 0, 9]]) {
+        const { game, weapon, player, scan } = targetingFixture(id);
+        const enemy = player(distance);
+        Object.assign(enemy.velocity, { x: vx, y: vy });
+        assert.ok(scan() === enemy);
+        weapon.tick(++game.tick);
+        weapon.turret.shoot();
+        const shot = game.entities.inner.find(e => e instanceof Bullet && e.tank === weapon);
+        let closest = Infinity;
+        for (let age = 1; age <= 75; age++) {
+            shot.applyPhysics();
+            shot.tick(++game.tick);
+            const { x, y } = shot.positionData.values;
+            closest = Math.min(closest, Math.hypot(x - distance - vx * (age + 1), y - vy * (age + 1)));
+        }
+        assert.ok(closest < 30, `${tanks[id].name} missed by ${closest}`);
+    }
+});
+
+test("drones acquire and drop targets at their own circular range limits", () => {
+    for (const [id, radius] of [[12, 990], [25, 1485], [52, 990], [72, 990], [48, 2200]]) {
         const { ai, scan, player, place } = targetingFixture(id, id === 48 ? PRIMARY : 0);
         assert.equal(ai.viewRange, radius, tanks[id].name);
         const enemy = player(radius - 1);
         assert.ok(scan() === enemy, tanks[id].name);
         assert.ok(scan() === enemy);
         place(enemy, radius + 1);
+        assert.ok(scan() === null);
+        place(enemy, radius * 0.8, radius * 0.8);
         assert.ok(scan() === null);
         assert.equal(ai.viewRange, radius);
     }
@@ -1749,8 +1831,12 @@ function sandboxUpgradeAt45(from, to) {
     return tank;
 }
 
-test("Split Shot is a level 45 Sandbox upgrade only from Triple Shot, including the wire upgrade", () => {
-    assert.equal(sandboxUpgradeAt45(3, 77).definition.name, "Split Shot");
+test("Slit Shot, Harasser and Glider have no upgrade notices", () => {
+    for (const id of [77, 76, 75]) assert.equal(tanks[id].upgradeMessage, "");
+});
+
+test("Slit Shot is a level 45 Sandbox upgrade only from Triple Shot, including the wire upgrade", () => {
+    assert.equal(sandboxUpgradeAt45(3, 77).definition.name, "Slit Shot");
 });
 
 test("Harasser is a level 45 Sandbox upgrade only from Tri-Angle, including the wire upgrade", () => {
@@ -1964,15 +2050,48 @@ test("Blaster rockets born on the click wait for a new press, including a fast r
     assert.ok(fired().every(e => e instanceof Trap && e.positionData.values.x === x && e.positionData.values.y === y));
 });
 
-test("Blaster keeps launch speed and reaches 90% of the previous 0.675 range at every Bullet Speed level", t => {
+test("Blaster slows to rest at 75% of the horizontal half-view and can still detonate", () => {
+    let lastTravelTime = Infinity;
+    for (let level = 0; level <= 7; level++) {
+        const { game, tank, advance } = skillPlayer(70);
+        tank.cameraEntity.setStat(4, level);
+        tank.inputs.mouse.x = level % 2 ? -4000 : 4000;
+        const reach = 0.75 * 960 / tank.cameraEntity.cameraData.values.FOV;
+        advance(PRIMARY);
+        const shell = game.entities.inner.find(e => e instanceof Bullet && e.tank === tank);
+        const pos = shell.positionData.values;
+        const radius = () => Math.hypot(pos.x, pos.y);
+        advance();
+        let speed = shell.velocity.magnitude, travel = 0;
+        while (speed > 0 && travel < 70) {
+            advance();
+            assert.ok(shell.velocity.magnitude < speed);
+            assert.ok(radius() <= reach + 1e-6);
+            speed = shell.velocity.magnitude;
+            travel++;
+        }
+        assert.ok(Math.abs(radius() - reach) < 1e-6);
+        assert.ok(travel < lastTravelTime);
+        lastTravelTime = travel;
+        const { x, y } = pos;
+        advance(0, 10);
+        assert.equal(pos.x, x);
+        assert.equal(pos.y, y);
+        if (level % 2) shell.healthData.health = 0;
+        advance(level % 2 ? 0 : RIGHT);
+        assert.equal(shell.hash, 0);
+        assert.equal(game.entities.inner.filter(e => e instanceof Trap && e.tank === tank).length, 24);
+    }
+});
+
+test("Blaster trap fragments keep 90% of the previous 0.675 range at every Bullet Speed level", t => {
     t.mock.method(Math, "random", () => 0.5);
     for (let level = 0; level <= 7; level++) {
         const { game, tank, run, fired } = spawn(70);
         tank.cameraEntity.setStat(4, level);
         run(PRIMARY);
         const rocket = fired()[0], accel = (20 + 3 * level) * 0.7;
-        assert.equal(rocket.baseSpeed, accel + 30 - 0.5);
-        assert.equal(rocket.baseAccel, accel * 0.3);
+        assert.equal(rocket.baseAccel, 0);
         const { x, y } = rocket.positionData.values;
         rocket.destroy();
         const fragments = fired().filter(e => e instanceof Trap);

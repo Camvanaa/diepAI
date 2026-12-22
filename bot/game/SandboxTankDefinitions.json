@@ -1065,6 +1065,7 @@
                     "splitParams": {
                         "maxSplitCount": 2,
                         "splitBulletCount": 2,
+                        "ejectionScale": 0.9,
                         "splitAngle": 0.52359877,
                         "sizeRatio": 0.75
                     }
@@ -1966,7 +1967,7 @@
     {
         "id": 70,
         "name": "Blaster",
-        "upgradeMessage": "Right click to detonate all your rockets in flight.",
+        "upgradeMessage": "Right click to detonate all your rockets.",
         "levelRequirement": 45,
         "upgrades": [],
         "flags": {
@@ -2000,6 +2001,7 @@
                 "addon": null,
                 "bullet": {
                     "type": "rpg",
+                    "viewReach": 0.75,
                     "sizeRatio": 0.85,
                     "health": 2,
                     "damage": 2,
@@ -2534,7 +2536,7 @@
     {
         "id": 75,
         "name": "Glider",
-        "upgradeMessage": "Fire a missile with two rear guns. Their recoil propels it forward.",
+        "upgradeMessage": "",
         "levelRequirement": 45,
         "upgrades": [],
         "flags": {
@@ -2662,7 +2664,7 @@
     {
         "id": 76,
         "name": "Harasser",
-        "upgradeMessage": "Side launchers fire autonomous swarms while you aim the main gun.",
+        "upgradeMessage": "",
         "levelRequirement": 45,
         "upgrades": [],
         "flags": {
@@ -2837,8 +2839,8 @@
     },
     {
         "id": 77,
-        "name": "Split Shot",
-        "upgradeMessage": "The center and outer guns alternate. The two pairs of smaller guns reload more slowly.",
+        "name": "Slit Shot",
+        "upgradeMessage": "",
         "levelRequirement": 45,
         "upgrades": [],
         "flags": {

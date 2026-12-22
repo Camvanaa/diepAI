@@ -108,6 +108,7 @@ export const enum StyleFlags {
     landmineOutline = 1 << 8,
     stalkerSlowed = 1 << 9,
     starClaim = 1 << 10,
+    cell = 1 << 11, // Bits 12–27 hold the dividing cell's ID + 1 on the split tick.
 }
 
 export const enum PositionFlags {

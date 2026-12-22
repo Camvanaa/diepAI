@@ -259,6 +259,32 @@ test('each Mega Smasher shield gain fills over 250 ms and hits still drain the v
     assert.equal(next.evalGaugeFill(30260), 120 / 255, 'an existing shield appears in full on first sight');
 });
 
+test('Cell offspring start together, share one pinching membrane and reach their own poses after 240 ms', () => {
+    const state = new WorldState(), renderer = new WorldRenderer(new ColorPalette(), new TextCache());
+    renderer.config.showGrid = renderer.config.showNames = renderer.config.showHealthBars = false;
+    state.acquireEntity(key(1), 1 << 9, 1, 100);
+    const division = { x: 0, y: 0, size: 80, drawStamp: -1, firstKey: 0 };
+    const pair = [-1, 1].map(side => {
+        const cell = state.acquireEntity(key(4 + side), (1 << 3) | (1 << 10) | (1 << 11), 1, 100);
+        Object.assign(cell, { sides: 1, color: 2, x: side * 90, size: 60, division });
+        cell.initInterp(100);
+        return cell;
+    });
+    const ctx = traceContext([]);
+    const draw = now => {
+        let curves = 0;
+        ctx.bezierCurveTo = () => ++curves;
+        renderer.render(ctx, state, 960, 540, 1, now, .02);
+        return curves;
+    };
+    assert.equal(draw(100), 0);
+    assert.ok(pair.every(e => e.worldX === 0 && e.renderSize === 80));
+    assert.equal(draw(220), 4);
+    assert.ok(pair.every(e => e.worldX === e.x / 2 && e.renderSize === 70));
+    assert.equal(draw(340), 0);
+    assert.ok(pair.every(e => e.worldX === e.x && e.renderSize === 60 && e.division === null));
+});
+
 test('miniature Landmine warning stays above the threatened player and fades independently of names and HP', () => {
     const state = new WorldState(), renderer = new WorldRenderer(new ColorPalette(), new TextCache());
     renderer.config.showGrid = renderer.config.showNames = renderer.config.showHealthBars = false;

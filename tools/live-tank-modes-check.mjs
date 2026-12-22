@@ -108,7 +108,7 @@ async function checkRoom(mode, xor) {
             command("bot_me", "tripleshot");
             await expectTank(3, "Triple Shot");
             upgrade(77);
-            await expectTank(77, "Triple Shot → Split Shot through the upgrade tree");
+            await expectTank(77, "Triple Shot → Slit Shot through the upgrade tree");
         } else {
             for (const id of [71, 73]) await keepTank(15, () => upgrade(id), `Assassin cannot upgrade to ${id} outside Sandbox`);
             await keepTank(15, () => command("bot_me", "glacier"), "bot_me Glacier");
@@ -127,8 +127,8 @@ async function checkRoom(mode, xor) {
             await keepTank(9, () => command("game_set_tank", "Harasser"), "Harasser command");
             command("bot_me", "tripleshot");
             await expectTank(3, "Triple Shot");
-            await keepTank(3, () => upgrade(77), "Split Shot upgrade");
-            await keepTank(3, () => command("game_set_tank", "Split Shot"), "Split Shot command");
+            await keepTank(3, () => upgrade(77), "Slit Shot upgrade");
+            await keepTank(3, () => command("game_set_tank", "Slit Shot"), "Slit Shot command");
             command("bot_me", "tank");
             await expectTank(0, "return to Basic");
             if (mode === "ffa") {
@@ -178,7 +178,7 @@ try {
     assert.ok(tanks[10].sandboxUpgrades.includes(75));
     assert.equal(tanks[76].name, "Harasser");
     assert.deepEqual(tanks[9].sandboxUpgrades, [23, 24, 57, 58, 59, 76]);
-    assert.equal(tanks[77].name, "Split Shot");
+    assert.equal(tanks[77].name, "Slit Shot");
     assert.deepEqual(tanks[3].sandboxUpgrades, [2, 14, 42, 77]);
     console.log("PASS catalog: old tree preserved; all 22 additions marked Sandbox-only (21 in its tree)");
 } finally {

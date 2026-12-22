@@ -20,6 +20,7 @@ const GRID_STEP = 50; // Exact WASM grid tile size in world units (Func 980 op 7
 const FRAME_MS_60 = 1000.0 / 60.0; // Exact WASM smoothing base (16.666666666666668)
 const PREDATOR_ID = 28;
 const STAR_SHRINK_MS = 320;
+const CELL_SPLIT_MS = 240;
 const TRIANGLE_SIZE = 55 * Math.SQRT1_2;
 const f32 = Math.fround;
 
@@ -201,7 +202,16 @@ export class WorldRenderer {
         ent.overlayOpacity = clamp01(Math.fround(lop));
 
         const ageMs = now - ent.createdAtMs;
-        if (ent.styleFlags & StyleFlags.starClaim) {
+        if (ent.division) {
+            const origin = ent.division;
+            const t = clamp01(ageMs / CELL_SPLIT_MS);
+            const u = t * t * (3 - 2 * t);
+            lx = origin.x + (lx - origin.x) * u;
+            ly = origin.y + (ly - origin.y) * u;
+            ent.renderSize = origin.size + (pose.size - origin.size) * u;
+            ent.overlayOpacity *= clamp01((t - 0.8) * 5);
+            if (t === 1) ent.division = null;
+        } else if (ent.styleFlags & StyleFlags.starClaim) {
             // The captured triangle replaces a full-size shape without a spawn flash.
             const t = clamp01(ageMs / STAR_SHRINK_MS);
             ent.renderSize += (TRIANGLE_SIZE - pose.size) * (1 - t * t * (3 - 2 * t));
@@ -253,6 +263,10 @@ export class WorldRenderer {
                     usePredAim,
                     predAimAngle
                 );
+                if (parent.division && parent.size > 0) {
+                    ent.renderSize *= parent.renderSize / parent.size;
+                    ent.renderOpacity = parent.renderOpacity;
+                }
                 const pa = parent.worldAngle;
                 const cos = Math.cos(pa);
                 const sin = Math.sin(pa);
@@ -541,6 +555,7 @@ export class WorldRenderer {
             const e = normalRoots[i];
             if (this.isCulled(e, cullMinX, cullMaxX, cullMinY, cullMaxY)) continue;
             visibleCount += this.drawRootEntity(target, e, now);
+            if (e.division) this.drawCellDivision(target, e, state, now);
         }
 
         // Pass C: f804 nameplates, then f807 health bars.
@@ -633,6 +648,50 @@ export class WorldRenderer {
     }
 
     /** Resolves the root's effects once; descendants use the same flash until the next frame. */
+    // Cover the inside borders with one continuous membrane until it pinches
+    // apart. Each pair shares its own origin, including simultaneous divisions.
+    private drawCellDivision(target: EntityDrawTarget, e: ClientEntity, state: WorldState, now: number): void {
+        const origin = e.division!;
+        if (origin.drawStamp !== this.frameStamp) {
+            origin.drawStamp = this.frameStamp;
+            origin.firstKey = e.key;
+            return;
+        }
+        const other = state.entities.get(origin.firstKey);
+        if (!other || other.division !== origin || other === e) return;
+        const dx = e.worldX - other.worldX, dy = e.worldY - other.worldY;
+        const distance = Math.hypot(dx, dy);
+        const r = e.renderSize, half = distance / 2;
+        const t = Math.max((now - e.createdAtMs) / (CELL_SPLIT_MS * 0.9), (half / r - 0.8) / 1.1);
+        if (distance < 1 || r <= 0 || t >= 1) return;
+
+        const { ctx, scale, originX, originY } = target;
+        const c = dx * scale / distance, s = dy * scale / distance;
+        ctx.save();
+        ctx.setTransform(c, s, -s, c, originX + (other.worldX + dx / 2) * scale,
+            originY + (other.worldY + dy / 2) * scale);
+        const inset = Math.min(half * 0.68, r * 0.86);
+        const angle = Math.acos(inset / r);
+        const x = half - inset, y = Math.sqrt(r * r - inset * inset);
+        const neck = y * (1 - t ** 3);
+        ctx.beginPath();
+        ctx.arc(-half, 0, r, angle, Math.PI * 2 - angle);
+        ctx.bezierCurveTo(-x * 0.6, -y, -x * 0.5, -neck, 0, -neck);
+        ctx.bezierCurveTo(x * 0.5, -neck, x * 0.6, -y, x, -y);
+        ctx.arc(half, 0, r, Math.PI + angle, Math.PI * 3 - angle);
+        ctx.bezierCurveTo(x * 0.6, y, x * 0.5, neck, 0, neck);
+        ctx.bezierCurveTo(-x * 0.5, neck, -x * 0.6, y, -x, y);
+        ctx.closePath();
+        const color = this.palette.get(e.color);
+        ctx.globalAlpha = Math.min(other.renderOpacity, e.renderOpacity, (1 - t) * 8);
+        ctx.fillStyle = color.fill;
+        ctx.fill();
+        ctx.lineWidth = e.renderBorderWidth;
+        ctx.strokeStyle = this.config.strokeSoftColor ? color.stroke : this.palette.solidStrokeColor;
+        ctx.stroke();
+        ctx.restore();
+    }
+
     private drawRootEntity(target: EntityDrawTarget, e: ClientEntity, now: number): number {
         // Exact WASM Func 433: damage flash is evaluated on the root entity and inherited by all children!
         let rootDmgFlash = 0;

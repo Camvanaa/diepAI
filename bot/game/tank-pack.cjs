@@ -50,7 +50,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
 
     // Auto 5 and Auto 3 use a ring of turrets. Leave other mini turrets unchanged.
     for (const id of [40, 41]) {
-        live[id].autoTurret = { size: 60.5, speed: 1.25, rangeFactor: 1.25 };
+        live[id].autoTurret = { size: 60.5, speed: 1.25 };
     }
 
     // Tri-Angle, Booster and Fighter. The sandbox variants define their own front gun.
@@ -163,7 +163,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
         live[id] = { ...tank, sandboxUpgrades: upgrades };
     }
 
-    link(3, [77]);          // Triple Shot → Split Shot
+    link(3, [77]);          // Triple Shot → Slit Shot
     link(4, [68]);          // Quad Tank → Fortress
     link(7, [60], 29);      // Machine Gun → Machine Gun II before Sprayer
     link(9, [57, 58, 59, 76]); // Tri-Angle → Auto Tri-Angle, Bomber, Falcon, Harasser

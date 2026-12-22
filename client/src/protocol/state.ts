@@ -58,6 +58,15 @@ export interface SampledPose {
     borderWidth: number;
 }
 
+export interface CellDivision {
+    ownerKey: number;
+    x: number;
+    y: number;
+    size: number;
+    drawStamp: number;
+    firstKey: number;
+}
+
 /**
  * Pooled flat entity record replicating diep.io WASM's exact per-field 100ms
  * continuous interpolation (Func 403 / Func 55 / Func 200):
@@ -197,6 +206,7 @@ export class ClientEntity {
     public renderHealth = 1;
     public renderBorderWidth = 7.5;
     public transformStamp = -1;
+    public division: CellDivision | null = null;
 
     public reset(key: number, mask: number, tick: number, now: number): void {
         this.key = key;
@@ -319,6 +329,7 @@ export class ClientEntity {
         this.childrenBelow.length = 0;
         this.childrenAbove.length = 0;
         this.transformStamp = -1;
+        this.division = null;
     }
 
     /** Initialize all InterpFloat slots cleanly on entity creation (Func 403 creation branch). */
@@ -546,6 +557,7 @@ export class ClientEntity {
 }
 
 export class WorldState {
+    public readonly cellOrigins = new Map<number, CellDivision>();
     public entities = new Map<number, ClientEntity>();
     public entityList: ClientEntity[] = [];
     private pool: ClientEntity[] = [];
@@ -579,6 +591,7 @@ export class WorldState {
             this.pool.push(this.entityList[i]);
         }
         this.entities.clear();
+        this.cellOrigins.clear();
         this.entityList.length = 0;
         this.arena = null;
         this.camera = null;
@@ -617,6 +630,17 @@ export class WorldState {
     public deleteEntity(key: number): void {
         const ent = this.entities.get(key);
         if (!ent) return;
+        if (ent.styleFlags & StyleFlags.cell) {
+            // Snapshot the last displayed pose before the pool can reuse it.
+            const drawn = ent.transformStamp >= 0;
+            this.cellOrigins.set(ent.id, {
+                ownerKey: ent.ownerKey,
+                x: drawn ? ent.worldX : ent.evalX(this.lastUpdateTime),
+                y: drawn ? ent.worldY : ent.evalY(this.lastUpdateTime),
+                size: drawn ? ent.renderSize : ent.size,
+                drawStamp: -1, firstKey: 0,
+            });
+        }
         this.entities.delete(key);
         const idx = this.entityList.indexOf(ent);
         if (idx !== -1) {

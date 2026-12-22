@@ -9,6 +9,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     const HIDDEN_HEALTHBAR = 1, ALWAYS_SHOW_HEALTHBAR = 2; // HealthFlags in the Native client.
     const SMASHER_ROTATION = 0.1; // Radians per tick, matching SmasherAddon in Addons.ts.
     const STAR_CLAIM = 1 << 10; // StyleFlags.starClaim in the Native client.
+    const CELL = 1 << 11; // The next 16 style bits briefly identify the cell that divided.
     const TAU = 2 * Math.PI;
     const EMBER = 21, BLASTER_CORE = 22, BLASTER_SEAM = 23;
     const EMBER_SCALES = [1, 0.6, 0.8, 0.45];
@@ -436,11 +437,44 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         return true;
     }
 
+    // Match the horizontal half-extent used for mouse coordinates in Client.ts.
+    function halfViewWidth(owner) {
+        return 960 / owner.cameraEntity.cameraData.values.FOV;
+    }
+
+    function inWeaponRange(ai, dx, dy) {
+        return ai.isTurret ? Math.max(Math.abs(dx), Math.abs(dy)) < ai.viewRange
+            : dx * dx + dy * dy < ai.viewRange ** 2;
+    }
+
     function canTrack(ai, entity) {
         if (!isLiveTarget(entity) || !entity.isPhysical || !entity.physicsData.values.sides ||
             entity.relationsData.values.team === ai.owner.relationsData.values.team) return false;
         const from = ai.owner.rootParent.positionData.values, to = entity.positionData.values;
-        return (to.x - from.x) ** 2 + (to.y - from.y) ** 2 < ai.viewRange ** 2 && ai.targetFilter(to);
+        return inWeaponRange(ai, to.x - from.x, to.y - from.y) && ai.targetFilter(to);
+    }
+
+    function aimTurret(ai, target) {
+        const mount = ai.owner, gun = mount.turret, speed = gun.bulletAccel;
+        if (!ai.doAimPrediction || !(speed > 0)) return ai.aimAtTarget();
+        const muzzle = mount.getWorldPosition(), carrier = mount.rootParent.velocity;
+        const goal = target.positionData.values, v = target.velocity;
+        // The mount moves once before firing. The shell then gains its launch
+        // impulse on the following tick and sheds 10% of the excess each step.
+        const dx = goal.x - muzzle.x - carrier.x, dy = goal.y - muzzle.y - carrier.y;
+        const length = gun.physicsData.values.size;
+        const boost = 30 - gun.definition.bullet.scatterRate / 2;
+        const limit = gun.definition.bullet.lifeLength * 75;
+        let flight = Math.max(0, (Math.hypot(dx, dy) - length) / speed);
+        for (let i = 0; i < 4; i++) {
+            const time = flight + 2;
+            const distance = Math.hypot(dx + v.x * time, dy + v.y * time) - length;
+            const drag = 0.9 ** flight;
+            const error = distance - speed * flight - boost * 10 * (1 - drag);
+            flight = Math.max(0, Math.min(limit, flight + error / (speed + boost * drag)));
+        }
+        const aim = { x: goal.x + v.x * (flight + 2), y: goal.y + v.y * (flight + 2) };
+        ai.inputs.mouse.set(ai.targetFilter(aim) ? aim : goal);
     }
 
     function aimDrone(ai, target) {
@@ -587,6 +621,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             this.canRepel = false;
             this.rightHeld = tank.inputs.attemptingRepel();
             this.healthData.values.flags = ALWAYS_SHOW_HEALTHBAR;
+            this.styleData.values.flags |= CELL;
             this.generation = generation;
             this.family = family;
             ++family.live;
@@ -609,6 +644,7 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             if (!this.hash) return;
             // A child can tick immediately after creation. Consume each click
             // only on cells that already existed before this tick.
+            if (this.generation && tick === this.spawnTick + 1) this.styleData.flags &= ~(0xffff << 12);
             if (tick > this.spawnTick && rightPressed(this) && alive(this) && this.canSplit()) {
                 this.destroy();
                 return;
@@ -625,12 +661,15 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
             const barrel = this.barrelEntity, p = barrel.definition.bullet.splitParams;
             if (animate && !this.deletionAnimation && this.canSplit()) {
                 const { x, y, angle } = this.positionData.values;
+                this.splitChildren = [];
                 for (let i = 0; i < p.splitBulletCount; ++i) {
                     const aim = angle + (i - (p.splitBulletCount - 1) / 2) * p.splitAngle;
                     const child = new SplittingCell(barrel, this.tank, this.tankDefinition, aim, this.generation + 1, this.family);
-                    child.positionData.values.x = x + (Math.random() - 0.5) * 250;
-                    child.positionData.values.y = y + (Math.random() - 0.5) * 250;
-                    child.setVelocity(aim, 50);
+                    child.styleData.values.flags |= (this.id + 1) << 12;
+                    this.splitChildren.push(child);
+                    child.positionData.values.x = x + (Math.random() - 0.5) * 250 * p.ejectionScale;
+                    child.positionData.values.y = y + (Math.random() - 0.5) * 250 * p.ejectionScale;
+                    child.setVelocity(aim, 50 * p.ejectionScale);
                     child.baseSpeed = 0;
                 }
                 animate = false;
@@ -702,10 +741,35 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     class TrapRocket extends Bullet {
         constructor(barrel, tank, definition, angle) {
             super(barrel, tank, definition, angle);
-            this.baseAccel *= 0.3;
+            // Normalise the finite geometric glide from the muzzle. Bullet
+            // Speed shortens the flight without moving the final resting point.
+            const reach = halfViewWidth(tank) * barrel.definition.bullet.viewReach;
+            const distance = Math.max(0, reach - barrel.physicsData.values.size);
+            this.travelLeft = distance;
+            this.drag = 0.9 ** (this.baseAccel / 20);
+            this.coastTicks = Math.ceil(3.5 / (1 - this.drag));
+            this.baseSpeed = distance * (1 - this.drag) / (1 - this.drag ** this.coastTicks);
+            this.baseAccel = 0;
             this.lifeLength = barrel.definition.bullet.lifeLength * 88;
             this.rightHeld = tank.inputs.attemptingRepel();
             addBlasterShell(this);
+        }
+        applyPhysics() {
+            // Bullet applies its impulse at the end of tick 1.
+            const age = this.game.tick - this.spawnTick;
+            if (age > this.coastTicks + 1 || this.travelLeft <= 0) {
+                this.velocity.x = this.velocity.y = 0;
+            } else {
+                const step = Math.min(this.travelLeft, this.velocity.magnitude);
+                if (step === this.travelLeft) this.velocity.magnitude = step;
+                this.travelLeft -= step;
+            }
+            // Even a stationary shell still takes damage and can explode on contact.
+            super.applyPhysics();
+            if (age > 1 && age <= this.coastTicks + 1) {
+                this.velocity.x *= this.drag / 0.9;
+                this.velocity.y *= this.drag / 0.9;
+            }
         }
         tick(tick) {
             if (tick > this.spawnTick && !this.deletionAnimation && rightPressed(this)) {
@@ -919,5 +983,6 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     }
 
     return { ArmedDrone, PlagueCarrier, PoisonDrone, SplittingCell, StatusRound, GliderMissile, TrapRocket, BurningFlame, statusCollision, packetColor, zoomActive,
-        isPlayer, isLiveTarget, canTrack, aimDrone, DISABLE_AUTO_TARGET, suspendTargeting, effectiveHealth };
+        isPlayer, isLiveTarget, halfViewWidth, inWeaponRange, canTrack, aimTurret, aimDrone,
+        DISABLE_AUTO_TARGET, suspendTargeting, effectiveHealth };
 };
