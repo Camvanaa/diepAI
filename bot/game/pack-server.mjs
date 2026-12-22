@@ -138,6 +138,16 @@ function tankDefinitionsForMode(gamemode) {
     patchWeaponTargeting(replace);
     patchSmasherSkills(replace);
 
+    // Count all claimed squares together so odd Reload levels grant exactly three slots.
+    replace(`      const MAX_DRONES_PER_BARREL = 11 + this.cameraEntity.cameraData.values.statLevels.values[1 /* Reload */];
+      const barrelsToShoot = this.barrels.filter((e) => e.definition.bullet.type === "necrodrone" && e.droneCount < MAX_DRONES_PER_BARREL);
+      if (barrelsToShoot.length) {`,
+        `      const { base, perReload } = this.definition.squareDroneLimit;
+      const reload = this.cameraEntity.cameraData.values.statLevels.values[1 /* Reload */];
+      const barrelsToShoot = this.barrels.filter(b => b.definition.bullet.type === "necrodrone");
+      const claimed = barrelsToShoot.reduce((count, b) => count + b.droneCount, 0);
+      if (barrelsToShoot.length && claimed < base + perReload * reload) {`);
+
     // Harasser fires once per two complete Battleship cycles. Round the base
     // interval first so fractional reloads at levels 3 and 4 don't fire a tick early.
     for (const [gun, count] of [["this.barrelEntity", 2], ["this", 1]]) {

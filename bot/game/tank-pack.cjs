@@ -58,6 +58,10 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
     for (const outer of live[23].barrels.slice(1, 3)) outer.recoil = 0.5;
     for (const side of live[24].barrels.slice(1, 3)) side.reload = live[24].barrels[0].reload;
 
+    // Necromancer claims squares into one shared pool across both barrels.
+    live[17].squareDroneLimit = { base: 22, perReload: 3 };
+    tuneGuns(17, { speed: 0.77 });
+
     // Hybrid and Overtrapper share Overlord's drone speed.
     const overlordSpeed = base[12].barrels.find(barrel => barrel.bullet.type === "drone").bullet.speed;
 

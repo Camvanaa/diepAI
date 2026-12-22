@@ -53,6 +53,7 @@ To edit a Sandbox tank, search for its name in [SandboxTankDefinitions.json](bot
 | Sniper, Assassin, Stalker, Ranger and Hunter | All five have 1.6× bullet speed. Sniper, Assassin and Stalker bullets take 0.3× knockback. Ranger has a 0.6 field factor and its bullets take 0.15× knockback. |
 | Viper and Glacier | Upgrade from Sniper to Assassin, then choose Viper or Glacier at level 45. Viper's damage stat is named **Poison Concentration**. |
 | Manager | Press **F** to fade out within 1.5 seconds. The tank moves at **70% of normal speed** from activation until 20 seconds elapse or it launches its sixth new drone, whichever comes first. The timer keeps running at the six-drone cap. Revealing starts a 30-second cooldown. Drones start invisible and fade in over 2 seconds. They move at 1.2× speed during their first second and throughout the owner's cloak, including the fade. The bonuses do not stack. |
+| Necromancer | Both barrels share a cap of 22 square drones. Each Drone Count point adds three slots, up to 43 at 7 points. Drone speed is 0.77×. |
 | Overtrapper | One launcher supplies four player-controlled drones. The other supplies four autonomous drones. |
 | Annihilator | Bullet penetration and damage both increase by 30%. The new multipliers are 2.6× for penetration and 3.9× for damage. |
 | Hybrid | Main gun bullet speed increases by 10% to 0.77×. Drone targeting radius increases by 50% from 990 to 1,485. |

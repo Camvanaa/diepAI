@@ -19,6 +19,7 @@ const { outputFiles: [bundle] } = await build({
         export { default as Tank } from "./Entity/Tank/TankBody";
         export { default as Bullet } from "./Entity/Tank/Projectile/Bullet";
         export { default as Trap } from "./Entity/Tank/Projectile/Trap";
+        export { default as Square } from "./Entity/Shape/Square";
         export { default as Triangle } from "./Entity/Shape/Triangle";
         export { TeamEntity } from "./Entity/Misc/TeamEntity";
         export { Inputs } from "./Entity/AI";
@@ -36,7 +37,7 @@ const { outputFiles: [bundle] } = await build({
 const mod = { exports: {} };
 new Function("module", "require", "__dirname", packServer(bundle.text, { bots: false }))(
     mod, createRequire(import.meta.url), fileURLToPath(new URL("../../diepcustom/", import.meta.url)));
-const { Game, Sandbox, Camera, Tank, Bullet, Trap, Triangle, TeamEntity, Inputs, tanks } = mod.exports;
+const { Game, Sandbox, Camera, Tank, Bullet, Trap, Square, Triangle, TeamEntity, Inputs, tanks } = mod.exports;
 const PRIMARY = 1, RIGHT = 1 << 7, F = 1 << 12, NO_AUTO_TARGET = 1 << 13;
 
 test("the packed catalog matches the definitions and keeps Sandbox upgrades out of the base tree", () => {
@@ -662,6 +663,36 @@ test("Annihilator gains 30% penetration and damage while Hybrid gains 10% main g
             assert.equal(shot.damagePerTick, (7 + 3 * points) * (id === 49 ? 3.9 : 3));
             assert.equal(shot.baseAccel, (20 + 3 * points) * (id === 49 ? 0.7 : 0.77));
         }
+    }
+});
+
+test("Necromancer shares 22 square slots across both barrels and gains three per Reload point", () => {
+    const { game, tank, run, fired } = spawn(17);
+    const claim = (killer = tank) => killer.onKill(new Square(game, false), killer);
+    run(PRIMARY, 100);
+    assert.equal(fired().length, 0);
+    for (let reload = 0; reload <= 7; reload++) {
+        tank.cameraEntity.setStat(1, reload);
+        const limit = 22 + 3 * reload;
+        for (let i = fired().length; i < limit; i++) claim();
+        assert.equal(fired().length, limit);
+        claim(fired()[0]);
+        assert.equal(fired().length, limit);
+        fired()[0].destroy(false);
+        assert.equal(fired().length, limit - 1);
+        claim(fired()[0]);
+        assert.equal(fired().length, limit);
+    }
+});
+
+test("Necromancer converts squares at 0.77x drone speed at every Drone Speed level", () => {
+    const { game, tank, run, fired } = spawn(17);
+    assert.deepEqual(tank.barrels.map(b => b.definition.bullet.speed), [0.77, 0.77]);
+    for (let speed = 0; speed <= 7; speed++) {
+        tank.cameraEntity.setStat(4, speed);
+        run(0);
+        tank.onKill(new Square(game, false), tank);
+        assert.equal(fired().at(-1).baseAccel, (20 + 3 * speed) * 0.77);
     }
 });
 
