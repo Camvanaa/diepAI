@@ -45,7 +45,7 @@ To edit a Sandbox tank, search for its name in [SandboxTankDefinitions.json](bot
 | Triplet, Penta Shot and Triple Twin | All three deal 0.65× bullet damage. Bullet health is 0.8× for Triplet and 0.9× for the other two. |
 | Quad Tank, Octo Tank and Fortress | All eight Octo Tank guns deal 0.7× damage. Quad Tank and Fortress each have four bullet barrels dealing 0.85× damage. The four Fortress trap launchers keep 0.7× damage. |
 | Spread Shot | The reload interval multiplier drops from 2 to 1.75. |
-| Split Shot | Upgrade from Triple Shot at level 45 in Sandbox. The center gun alternates with the two outer guns, firing three Penta Shot rounds per cycle. Two pairs of Gunner barrels fire four smaller rounds between them. |
+| Split Shot | Upgrade from Triple Shot at level 45 in Sandbox. The center gun alternates with the two outer guns. Their large rounds have 0.9× penetration and 0.55× damage. The four smaller guns fire Gunner rounds in pairs with a 1.75× reload interval. |
 | Streamliner and Fortress | Streamliner has 1.25× bullet speed and 0.25 recoil. Fortress has 10% shorter bullet barrels and unchanged trap barrels. |
 | Gunner, Auto Gunner and Fast Gunner | The four main guns of Gunner and Auto Gunner fire bullets that take 0.6× knockback. Auto Gunner's turret is unchanged. Fast Gunner has 1.8× bullet speed, 50% faster reload and 0.5× bullet knockback received. |
 | Tri-Angle branch | All seven tanks have zero front recoil. Fighter's side guns reload with the front gun. Booster's two outer rear guns have 0.5 recoil. |

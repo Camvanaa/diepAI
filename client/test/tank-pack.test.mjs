@@ -106,44 +106,50 @@ test("multi-barrel tanks apply the new projectile stats and timings to every int
     assert.deepEqual(tanks[68].barrels.map(b => b.size), [60, 60, 60, 60, 85.5, 85.5, 85.5, 85.5]);
 });
 
-test("Split Shot uses Penta Shot rounds at the center and edges, with Gunner pairs in between", () => {
+test("Split Shot keeps 0.9 penetration and 0.55 damage on large rounds and reloads small pairs at 1.75x intervals", () => {
     const guns = tanks[77].barrels;
     assert.deepEqual(guns.map(g => g.angle), [-18, 18, -12, 12, -6, 6, 0].map(deg => deg * Math.PI / 180));
     assert.deepEqual(guns.map(g => g.size), [92, 92, 97, 97, 102, 102, 107]);
     assert.deepEqual(guns.map(g => g.offset), [-10, 10, -13, 13, -10, 10, 0]);
-    const references = [14, 14, 20, 20, 20, 20, 14];
+    const large = { ...tanks[14].barrels[0], bullet: { ...tanks[14].barrels[0].bullet, health: 0.9, damage: 0.55 } };
+    const small = { ...tanks[20].barrels[0], reload: 1.75 };
+    const references = [large, large, small, small, small, small, large];
     for (const [index, gun] of guns.entries()) {
-        const source = tanks[references[index]].barrels[0];
+        const source = references[index];
         assert.deepEqual(gun.bullet, source.bullet);
         assert.equal(gun.width, source.width);
         assert.equal(gun.reload, source.reload);
         assert.equal(gun.recoil, source.recoil);
     }
-    for (const points of [0, 7]) {
+    for (let points = 0; points <= 7; points++) {
         const { tank, run, fired } = spawn(77);
         for (const stat of [1, 2, 3, 4]) tank.cameraEntity.setStat(stat, points);
         run(0, 2);
         assert.equal(fired().length, 0);
-        const cycle = Math.ceil(tank.reloadTime);
-        run(PRIMARY, cycle);
+        // The center gun can fire twice before the second small pair fires once.
+        run(PRIMARY, 3 * Math.ceil(tank.reloadTime * small.reload));
         const shots = fired();
-        assert.equal(shots.length, 7);
-        const order = shots.map(shot => tank.barrels.indexOf(shot.barrelEntity));
-        assert.deepEqual(order, [6, 3, 5, 0, 1, 2, 4]);
-        for (const [index, shot] of shots.entries()) {
-            const source = tanks[references[order[index]]].barrels[0];
+        const first = [];
+        for (const [index, barrel] of tank.barrels.entries()) {
+            const source = references[index];
+            const rounds = shots.filter(s => s.barrelEntity === barrel);
+            assert.ok(rounds.length >= 3);
+            const shot = rounds[0];
+            first.push(shot.spawnTick);
+            const interval = Math.ceil(tank.reloadTime * source.reload);
+            for (let i = 1; i < rounds.length; i++) {
+                assert.equal(rounds[i].spawnTick - rounds[i - 1].spawnTick, interval);
+            }
             assert.equal(shot.physicsData.values.size, source.width * tank.scaleFactor / 2);
             assert.equal(shot.baseAccel, (20 + 3 * points) * source.bullet.speed);
             assert.equal(shot.healthData.values.maxHealth, (2 + 1.5 * points) * source.bullet.health);
             assert.equal(shot.damagePerTick, (7 + 3 * points) * source.bullet.damage);
             assert.equal(shot.physicsData.values.absorbtionFactor, source.bullet.absorbtionFactor);
         }
-        for (const i of [1, 3, 5]) {
-            assert.ok(shots[i].spawnTick > shots[i - 1].spawnTick);
-            assert.equal(shots[i].spawnTick, shots[i + 1].spawnTick);
-        }
-        run(PRIMARY, cycle);
-        assert.equal(fired().length, 14);
+        assert.equal(first[0], first[1]);
+        assert.equal(first[2], first[4]);
+        assert.equal(first[3], first[5]);
+        assert.ok(first[6] < first[3] && first[3] < first[0] && first[0] < first[2]);
     }
 });
 
