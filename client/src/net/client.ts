@@ -1,5 +1,7 @@
 import { CHAT_CAPABILITY, CHAT_HEADER, CHAT_TEXT_LIMIT, ChatKind, type ChatEvent, cleanChatText, readChatEvent } from "../../../shared/roomChat";
 import { PacketWriter } from "../protocol/coder";
+import type { SandboxStatus } from "../ui/arena/sandboxPanel";
+import type { MatchEntry } from "../ui/arena/matchBoard";
 import {
     AchievementDef,
     BUILD_HASH,
@@ -25,6 +27,8 @@ export interface NetEvents {
     onConsoleLog?: (line: string, color?: string) => void;
     onCommandReply?: DecodeCallbacks["onCommandReply"];
     onChat?: (event: ChatEvent) => void;
+    onSandboxStatus?: (status: SandboxStatus) => void;
+    onMatchBoard?: (rows: MatchEntry[]) => void;
 }
 
 const PING_THROTTLE_MS = 500;
@@ -149,7 +153,7 @@ export class DiepNetClient {
     }
 
     public get tankMap(): ReadonlyMap<number, TankDef> {
-        return this.currentGamemode === "sandbox" ? this.sandboxTankMap : this.standardTankMap;
+        return this.currentGamemode === "sandbox" || this.currentGamemode === "4v4" ? this.sandboxTankMap : this.standardTankMap;
     }
 
     public getTank(id: number): TankDef | null {
@@ -251,6 +255,23 @@ export class DiepNetClient {
     }
 
     private receivePacket(buf: Uint8Array): void {
+        if (buf[0] === 0xf2) {
+            if (!this.passive && this.state.accepted) {
+                try {
+                    const rows = JSON.parse(new TextDecoder().decode(buf.subarray(1)));
+                    if (Array.isArray(rows)) this.events.onMatchBoard?.(rows);
+                } catch (err) { console.error("Invalid match board", err); }
+            }
+            return;
+        }
+        if (buf[0] === 0xf1) {
+            if (!this.passive && this.state.accepted && this.currentGamemode === "sandbox") {
+                try {
+                    this.events.onSandboxStatus?.(JSON.parse(new TextDecoder().decode(buf.subarray(1))));
+                } catch (err) { console.error("Invalid sandbox status", err); }
+            }
+            return;
+        }
         if (buf[0] === CHAT_HEADER) {
             if (this.passive || !this.state.accepted) return;
             const event = readChatEvent(buf);

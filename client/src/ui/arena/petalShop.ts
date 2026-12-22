@@ -12,7 +12,26 @@ const TIERS = [
     ["Legendary", ["Antennae", "Cactus", "Egg", "Peas", "Stinger", "Web"]],
     ["Unique", ["Basic", "Square"]],
 ] as const;
-const SLOT_COUNT = 7;
+export const SLOT_COUNT = 7;
+
+// Stable zero-based card ids in catalogue order. The server owns the slots.
+export function equipmentTile(id: number | null): HTMLElement {
+    const slot = el("li", "", { "aria-label": "Empty slot" });
+    if (id == null || !Number.isInteger(id) || id < 0) return slot;
+    for (const [tier, names] of TIERS) {
+        if (id < names.length) {
+            slot.className = "ps-tier";
+            slot.dataset.tier = tier;
+            slot.setAttribute("aria-label", tier + " " + names[id]);
+            const card = el("div", "ps-item", { "aria-label": names[id] });
+            if (tier !== "Legendary") withIcon(card, petalIcon(names[id], tier));
+            slot.append(card);
+            return slot;
+        }
+        id -= names.length;
+    }
+    return slot;
+}
 
 function petalGroup([tier, names]: typeof TIERS[number]): HTMLElement {
     const title = el("h3", "", {}, [tier]);

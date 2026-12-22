@@ -17,6 +17,9 @@ export interface HudHitHandler {
     isChatOpen?(): boolean;
     isShopOpen?(): boolean;
     onToggleShop?(): void;
+    isAdminOpen?(): boolean;
+    onToggleAdmin?(): void;
+    onToggleBoard?(): void;
     onOpenChat?(): boolean;
     onCloseChat?(): void;
     hasMenuTarget?(x: number, y: number): boolean;
@@ -126,7 +129,7 @@ export class InputController {
     }
 
     private get overlayOpen(): boolean {
-        return !!this.hud.isConsoleOpen?.() || !!this.hud.isChatOpen?.() || !!this.hud.isShopOpen?.();
+        return !!this.hud.isConsoleOpen?.() || !!this.hud.isChatOpen?.() || !!this.hud.isShopOpen?.() || !!this.hud.isAdminOpen?.();
     }
 
     private updateDevices(): void {
@@ -141,7 +144,7 @@ export class InputController {
 
         // Track mouse on window so cursor never drops near window edges or DOM badges
         window.addEventListener("pointermove", (e) => {
-            if (e.pointerType === "touch" || this.hud.isChatOpen?.() || this.hud.isShopOpen?.()) return;
+            if (e.pointerType === "touch" || this.hud.isChatOpen?.() || this.hud.isShopOpen?.() || this.hud.isAdminOpen?.()) return;
             this.devices.takeDesktop();
             this.mouseScreenX = e.clientX - this.viewLeft;
             this.mouseScreenY = e.clientY - this.viewTop;
@@ -208,6 +211,13 @@ export class InputController {
 
         window.addEventListener("keydown", (e) => {
             if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+            if (e.code === "F2" && this.net.currentGamemode === "sandbox" && this.hud.onToggleAdmin &&
+                !this.hud.isConsoleOpen() && !this.hud.isChatOpen?.() && !this.hud.isShopOpen?.()) {
+                e.preventDefault();
+                if (!e.repeat) this.hud.onToggleAdmin();
+                return;
+            }
+            if (this.hud.isAdminOpen?.()) return;
             // Home key toggles console regardless of focus
             if (e.code === "Home") {
                 if (e.repeat) return;
@@ -281,6 +291,8 @@ export class InputController {
                     this.holdUpgradePreview = true;
                 } else if (e.code === "KeyM") {
                     this.holdMaxStat = true;
+                } else if (e.code === "KeyT" && this.net.state.isAlive() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                    this.hud.onToggleBoard?.();
                 } else if (e.code === "KeyY") {
                     this.hud.onToggleUpgradeTree();
                 } else if (e.key === "-" || e.key === "_") {

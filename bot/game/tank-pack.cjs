@@ -29,6 +29,7 @@ module.exports = function makeLiveTankTable(base, sandboxTanks = require("./Sand
     for (const id of [14, 18]) tuneGuns(id, { health: 0.9, damage: 0.65 }); // Penta Shot, Triple Twin
     tuneGuns(42, {}, { reload: 1.75 }); // Spread Shot
     tuneGuns(43, { speed: 1.25 }, { recoil: 0.25 }); // Streamliner
+    tuneGuns(48, { health: 1.45 }); // Battleship, both autonomous and controlled swarms
     tuneGuns(49, { health: 2.6, damage: 3.9 }); // Annihilator
     tuneGuns(54, { // Skimmer
         sizeRatio: 1.15,

@@ -1,0 +1,63 @@
+#match-board {
+    position: absolute;
+    z-index: 23;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    box-sizing: border-box;
+    width: min(94vw, 42em);
+    font: 700 clamp(11px, min(2.14vw, 2.26vh), 18px)/1.1 var(--font);
+    color: white;
+    background: #172d39f5;
+    border: .2em solid #10202b;
+    border-radius: .9em;
+    box-shadow: 0 .28em #0c1b24, 0 .6em 2em #08172366;
+    overflow: hidden;
+    user-select: none;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+}
+#match-board header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #27546b;
+    padding: .52em 1.1em;
+    border-bottom: .16em solid #11222d;
+}
+#match-board header strong { font-size: 1.36em; text-shadow: 0 .1em #142d39; }
+#match-board kbd { font: inherit; background: #163344; border: .13em solid #98bfcc; border-radius: .34em; padding: .2em .48em; }
+.mb-body { padding: .6em .9em .9em; }
+.mb-wait { text-align: center; padding: 2.2em; }
+.mb-team { --team: #cce7eb; }
+.mb-team + .mb-team { margin-top: .65em; }
+.mb-team[data-team="Blue"] { --team: #5ed8ff; }
+.mb-team[data-team="Red"] { --team: #ff979e; }
+.mb-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 8% 19% 45%;
+    text-align: center;
+    align-items: center;
+    padding: .34em .65em;
+    background: #ffffff08;
+    min-height: 2.18em;
+    border-left: .22em solid var(--team);
+    border-bottom: 1px solid #10202b80;
+}
+.mb-row:nth-child(odd) { background: #ffffff10; }
+.mb-row.self { background: #3a6168; }
+.mb-row.empty { opacity: .55; }
+.mb-label { color: var(--team); background: #102530; min-height: 1.3em; }
+.mb-label span:first-child, .mb-player { text-align: left; }
+.mb-player > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-player small { color: #bed1d9; font-size: .78em; margin-top: .14em; }
+.mb-equipment { display: grid; grid-template-columns: repeat(7, 1fr); gap: .2em; margin: 0; padding: 0; }
+.mb-equipment li { list-style: none; background: #10222e; aspect-ratio: 1; border-radius: .24em; box-shadow: inset 0 0 0 .11em #466571; }
+.mb-equipment .ps-item { width: 100%; height: 100%; }
+@media (max-height: 545px) and (orientation: landscape) {
+    #match-board { font-size: min(2.25vh, 2.2vw); }
+}
+@media (max-width: 480px) {
+    .mb-body { padding-inline: .35em; }
+    .mb-row { padding-inline: .35em; grid-template-columns: minmax(0, 1fr) 8% 21% 43%; }
+}

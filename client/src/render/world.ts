@@ -14,6 +14,7 @@ import { EntityOverlays } from "./entityOverlays";
 import { EntityDrawTarget, EntitySurfaces, invalidateStyle } from "./entitySurfaces";
 import { drawEntityShape } from "./geometry";
 import { MinimapMarkers } from "./minimapMarkers";
+import { drawPracticeFloor } from "./fourArena";
 import { TextCache } from "./textCache";
 
 const GRID_STEP = 50; // Exact WASM grid tile size in world units (Func 980 op 7815)
@@ -501,6 +502,9 @@ export class WorldRenderer {
             ctx.fillRect(0, 0, viewW, viewH);
         }
 
+        if (arena && state.serverGamemode === "4v4") {
+            drawPracticeFloor(ctx, viewW / 2 - this.camX * scale, viewH / 2 - this.camY * scale, 400 * scale);
+        }
         // 3. Dimmed out-of-bounds arena border ON TOP of grid (so grid shows subtly through border!)
         if (arena) {
             const { left, top, right, bottom } = this.arenaEdges;
@@ -900,6 +904,7 @@ export class WorldRenderer {
         if (!arena) return;
         const aw = Math.max(1, arena.rightX - arena.leftX);
         const ah = Math.max(1, arena.bottomY - arena.topY);
+        if (state.serverGamemode === "4v4") drawPracticeFloor(ctx, size / 2, size / 2, size / 40);
         const atlas = this.minimapMarkers.getAtlas(arena, this.minimapEntities, backing, this.palette);
         if (atlas) ctx.drawImage(atlas, 0, 0, size, size);
         if (this.config.minimapViewport) {
@@ -967,6 +972,7 @@ export class WorldRenderer {
         ctx.fillStyle = this.palette.background;
         ctx.fillRect(mx, my, mapSize, mapSize);
 
+        if (state.serverGamemode === "4v4") drawPracticeFloor(ctx, mx + mapSize / 2, my + mapSize / 2, mapSize / 40);
         const atlas = this.minimapMarkers.getAtlas(arena, this.minimapEntities, mapSize * dpr, this.palette);
         if (atlas) ctx.drawImage(atlas, mx, my, mapSize, mapSize);
 

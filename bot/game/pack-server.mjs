@@ -2,6 +2,8 @@ import makeLiveTankTable from "./tank-pack.cjs";
 import sandboxTanks from "./SandboxTankDefinitions.json" with { type: "json" };
 import installTankMechanics from "./tank-mechanics.cjs";
 import installSmasherSkills from "./smasher-skills.cjs";
+import sandboxAdmin from "./sandbox-admin.cjs";
+import fourArena from "./four-arena.cjs";
 
 export const mechanics = `var liveTankMechanics = (${installTankMechanics.toString()})({
   Addon, AddonById, AI, AutoTurret, AutoTurretMiniDefinition, Barrel, Bullet, ClientCamera,
@@ -72,7 +74,9 @@ function patchWeaponTargeting(replace) {
 function patchSmasherSkills(replace) {
     replace("    this.definition = tank;", "    this.definition = tank;\n    smasherSkills.setClass(this);");
     const stats = "    for (const barrel of this.barrels) barrel.calculateStatData();";
-    replace(stats, `    this.smasherSkill?.stats(this);\n${stats}`);
+    replace(stats, `    this.smasherSkill?.stats(this);
+    if (this.campEffects) this.game.arena.stats(this);
+${stats}`);
     const collisions = "    this.collisionManager.forEachCollisionPair(this.handleCollision);";
     replace(collisions, `    smasherSkills.beforeCollisions(this, tick);\n${collisions}`);
     const cameras = "    for (let i = 0; i < this.cameras.length; ++i) {";
@@ -102,7 +106,7 @@ export function packServer(source, { bots = true, legacy = false } = {}) {
     replace("var TankDefinitions = TankDefinitions_default;",
         `var { catalog: TankDefinitions, standard: StandardTankDefinitions, sandbox: SandboxTankDefinitions } = ${tables};
 function tankDefinitionsForMode(gamemode) {
-  return gamemode === "sandbox" ? SandboxTankDefinitions : StandardTankDefinitions;
+  return gamemode === "sandbox" || gamemode === "4v4" ? SandboxTankDefinitions : StandardTankDefinitions;
 }`);
     replace("var getTankById = function(id) {\n  return (id < 0 ? DevTankDefinitions_default[~id] : TankDefinitions[id]) || null;",
         `var getTankById = function(id, gamemode) {
@@ -244,7 +248,8 @@ function tankDefinitionsForMode(gamemode) {
         `      if (entityA.trapBurst && entityA.trapBurst === entityB.trapBurst) return;
       ObjectEntity.handleCollision(entityA, entityB);`);
     replace("        LivingEntity.handleCollision(entityA, entityB);",
-        `        if (entityA.tankPackHit || entityB.tankPackHit) liveTankMechanics.statusCollision(entityA, entityB);
+        `        if (entityA.tankPackHit || entityB.tankPackHit || (entityA.game.gamemode === "4v4" &&
+            (TankBody.isTank(entityA) || TankBody.isTank(entityB)))) liveTankMechanics.statusCollision(entityA, entityB);
         else LivingEntity.handleCollision(entityA, entityB);`);
 
     const colorExpr = "entity.styleData.values.color === 2 /* Tank */ && !(entity.relationsData && entity.relationsData.values.team === (camera.cameraData.values.player && camera.cameraData.values.player.relationsData && camera.cameraData.values.player.relationsData.values.team)) ? 15 /* EnemyTank */ : entity.styleData.values.color";
@@ -258,6 +263,46 @@ function tankDefinitionsForMode(gamemode) {
               if (child.hash && !entitiesInRange.includes(child)) entitiesInRange.push(child);
             }
           }`);
+    // Use the engine's queued command channel. No change to the Init trailer or training bundle.
+    // A read-only HUD refresh may share a tick with a user command. Do not
+    // let the refresh consume the engine's single command slot for that tick.
+    replace("        } else if (header === 3 /* StatUpgrade */) {", `        } else if (header === 6 && this.incomingCache[header].length === 1 &&
+          sandboxPanel.isRefresh(this.incomingCache[header][0])) {
+          this.incomingCache[header].push(data);
+        } else if (header === 3 /* StatUpgrade */) {`);
+    replace("var Client = class {", `var sandboxPanel = (${sandboxAdmin.toString()})({
+  TankBody, CameraEntity, Inputs, AI, TeamEntity, BossManager, tanks: SandboxTankDefinitions
+});
+var Client = class {`);
+    replace("  acceptClient() {", `  acceptClient() {
+    if (sandboxPanel.banned(this)) return this.terminate();
+    if (this.game.gamemode === "4v4") this.accessLevel = 0;`);
+    replace("  createAndSpawnPlayer(name) {", `  createAndSpawnPlayer(name) {
+    if (this.game.gamemode === "4v4" && !this.game.arena.reserve(this)) {
+      this.notify("4v4 is full. Try again when a player leaves.");
+      return;
+    }`);
+    replace("    this.game.clients.delete(this);", `    if (this.game.gamemode === "4v4") this.game.arena.leave(this);
+    this.game.clients.delete(this);`);
+    const sandboxStart = '  const sandbox = new GameServer(SandboxArena, "Sandbox");';
+    replace("    this.cameraEntity.spectatee = killer;", `    if (this.game.gamemode === "4v4") client.lastBoardRow = sandboxPanel.describe(this);
+    this.cameraEntity.spectatee = killer;`);
+    replace("      this.cameraEntity.addScore(entity.scoreReward);", `      this.cameraEntity.addScore(entity.scoreReward);
+      if (this.game.gamemode === "4v4") this.game.arena.award(this, entity);`);
+    source += `\nfunction createFourArena() {
+      return (${fourArena.toString()})({ ArenaEntity, TeamEntity, TeamBase, MazeWall, Square, Triangle, Pentagon, ObjectEntity, TankBody, Drone });
+    }\n`;
+    // Unit tests bundle just the engine and instantiate the arena directly.
+    if (bots || source.includes(sandboxStart)) replace(sandboxStart, sandboxStart + '\n  new GameServer(createFourArena(), "4v4");');
+    replace("        executeCommand(this, cmd, args);", `        if (cmd === "match_board") sandboxPanel.board(this);
+        else if (cmd === "sandbox_panel") sandboxPanel.command(this, args);
+        else if (!sandboxPanel.blocked(this, cmd)) executeCommand(this, cmd, args);
+        else this.notify("Sandbox admin access required");`);
+    replace("    this.game.arena.spawnPlayer(tank, this);", `    this.game.arena.spawnPlayer(tank, this);
+    sandboxPanel.join(this.game, tank);`);
+    replace("        const flags = this.inputs.flags = buttons;", `        if ((buttons & (32 | 64 | 256 | 1024)) && sandboxPanel.blocked(this, "game_keys"))
+          buttons &= ~(32 | 64 | 256 | 1024);
+        const flags = this.inputs.flags = buttons;`);
     if (!bots) return source;
 
     // Resolve human commands from the live table. bot_vs, AI class selection and

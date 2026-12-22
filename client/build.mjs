@@ -33,7 +33,8 @@ const sourceLink = '<a id="source-link" class="source-link" href="https://github
 const withSourceLink = (html) => html.replace("<!-- source link -->", sourceLink).replace("</head>", `<style>${sourceStyle}</style></head>`);
 const nativeHtml = withControlsStyle(fs.readFileSync(path.join(here, "public", "index.html"), "utf8"));
 // The standalone interface style goes into the root page only; the comparison layer keeps the reference HTML.
-const arenaStyle = fs.readFileSync(path.join(here, "public", "arena.css"), "utf8");
+const arenaStyle = ["arena.css", "sandbox-panel.css", "match-board.css"].map(name =>
+    fs.readFileSync(path.join(here, "public", name), "utf8")).join("\n");
 // Native is served from just / and /app.js. Keep the original high-resolution cards local.
 const shopStyle = await esbuild.build({
     entryPoints: [path.join(here, "public", "petal-shop.css")],

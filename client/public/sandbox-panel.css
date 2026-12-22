@@ -1,0 +1,100 @@
+#sandbox-panel, #sandbox-toggle {
+    --navy: #112530;
+    font: 700 16px/1.25 var(--font);
+    color: white;
+    background: #203844;
+    border: 3px solid var(--navy);
+    box-shadow: 0 4px 0 #142731;
+    user-select: none;
+}
+#sandbox-toggle {
+    position: absolute;
+    z-index: 22;
+    left: 8px;
+    top: 44px;
+    cursor: pointer;
+    background: #244c61;
+    border-width: 2px;
+    border-radius: 7px;
+    padding: 5px 8px;
+    font-size: 14px;
+    box-shadow: 0 2px 0 #112530;
+}
+#sandbox-toggle.sb-active { background: #218069; }
+#sandbox-toggle:not([hidden]), #sandbox-panel :is(h2, header, nav, .sb-actions, .sb-row) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+#sandbox-toggle svg { width: 16px; }
+#sandbox-panel {
+    width: min(610px, 94vw);
+    max-height: calc(100dvh - 28px);
+    padding: 0;
+    border-radius: 16px;
+    overflow: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    box-shadow: 0 5px 0 #102430, 0 14px 50px #0a213269;
+}
+#sandbox-panel::backdrop { background: #07162587; }
+#sandbox-panel header {
+    padding: 12px 18px;
+    background: linear-gradient(115deg, #3384a3, #255875);
+    border-bottom: 3px solid var(--navy);
+    box-shadow: inset 0 3px #ffffff26;
+}
+#sandbox-panel h2 {
+    margin: 0 auto 0 0;
+    font-size: 24px;
+    -webkit-text-stroke: 4px #132c39;
+    paint-order: stroke fill;
+}
+#sandbox-panel h2 svg { width: 30px; }
+#sandbox-panel kbd { font: inherit; background: #143b50; border: 2px solid #80b1c4; padding: 2px 6px; border-radius: 5px; }
+#sandbox-panel :is(button, input, select) {
+    font: inherit;
+    color: white;
+    background: #375768;
+    border: 2px solid #102632;
+    box-shadow: inset 0 -3px #0003;
+    border-radius: 7px;
+    padding: 7px 12px 9px;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+#sandbox-panel input, #sandbox-panel select { background: #102632; border-color: #486879; cursor: auto; }
+#sandbox-panel input[type="number"] { width: 96px; padding-inline: 7px; }
+#sandbox-panel :focus-visible { outline: 2px solid #98defc; outline-offset: 1px; }
+#sandbox-panel button:hover, #sandbox-toggle:hover { filter: brightness(1.14); }
+#sandbox-panel button:active { transform: translateY(1px); }
+#sandbox-panel .sb-green { background: #208162; border-color: #103f38; }
+#sandbox-panel .sb-red { background: #bb4c54; border-color: #722f3b; }
+#sandbox-panel header button { padding: 0 7px 4px; font-size: 27px; line-height: 1; }
+#sandbox-panel nav { background: #192d39; padding: 12px 18px; }
+#sandbox-panel nav button[aria-pressed="true"] { background: #2a87b4; border-color: #80c4da; }
+#sandbox-panel .sb-lock { margin-left: auto; }
+#sandbox-panel .sb-body { padding: 4px 20px; }
+#sandbox-panel .sb-row { justify-content: space-between; padding: 17px 0; flex-wrap: wrap; }
+#sandbox-panel .sb-row + .sb-row { border-top: 2px solid #345360; }
+#sandbox-panel .sb-actions { flex-wrap: wrap; }
+#sandbox-panel .sb-caption { overflow-wrap: anywhere; }
+#sandbox-panel strong { font-size: 18px; }
+#sandbox-panel small { display: block; font-size: 14px; color: #aac7d5; margin-top: 4px; }
+#sandbox-panel .sb-message { min-height: 20px; padding: 9px 16px; color: #a7edd9; background: #192d39; text-align: center; }
+#sandbox-panel.sb-locked { width: min(390px, 94vw); }
+#sandbox-panel form { display: flex; text-align: center; flex-direction: column; padding: 22px 32px; }
+#sandbox-panel .sb-key { width: 34px; padding: 12px; margin: 0 auto 12px; border-radius: 50%; background: #315566; }
+#sandbox-panel .sb-key svg { display: block; }
+#sandbox-panel form input { margin: 20px 0 10px; padding: 12px; font-size: 18px; text-align: center; }
+#sandbox-panel form button { font-size: 18px; padding-block: 10px; }
+@media (max-width: 580px) {
+    #sandbox-panel { font-size: 14px; }
+    #sandbox-panel nav { padding: 8px; flex-wrap: wrap; gap: 4px; }
+    #sandbox-panel h2 { font-size: 20px; }
+    #sandbox-panel :is(button, input, select) { padding-inline: 7px; }
+    #sandbox-panel .sb-body { padding-inline: 12px; }
+    #sandbox-panel .sb-actions { gap: 4px; }
+    #sandbox-panel .sb-row { padding-block: 10px; }
+}
