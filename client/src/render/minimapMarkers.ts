@@ -58,7 +58,7 @@ export class MinimapMarkers {
             const sin = e.sides === 1 ? 0 : f32(Math.sin(e.worldAngle));
             const a = f32(cos * sx), b = f32(sin * sy), c = f32(-sin * sx), d = f32(cos * sy);
             const x = f32(f32(e.worldX * sx) + ox), y = f32(f32(e.worldY * sy) + oy);
-            const fill = palette.get(e.color).fill;
+            const fill = e.color === 26 && e.sides === 2 ? "#34393e" : palette.get(e.color).fill;
             // The atlas draws the full geometry, in map space, with no entity alpha or outline.
             if (e.sides === 2 && !trapezoid) {
                 // f973/f200 pass a unit rect with a float32 matrix, including the half-extents.
@@ -72,7 +72,9 @@ export class MinimapMarkers {
                 ctx.fill();
             } else {
                 ctx.setTransform(a, b, c, d, x, y);
-                drawEntityShape(ctx, e.sides, e.renderSize, e.renderWidth, !!trapezoid, !!(flags & StyleFlags.isStar), fill, fill, 0);
+                const camp = e.sides === 5 && (e.color === 24 || e.color === 25);
+                const radius = camp ? Math.max(e.renderSize * 1.65, 3 / sx) : e.renderSize;
+                drawEntityShape(ctx, e.sides, radius, e.renderWidth, !!trapezoid, !!(flags & StyleFlags.isStar), fill, fill, 0);
             }
         }
         return canvas;

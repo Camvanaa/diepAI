@@ -19,6 +19,9 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
     ColorsHexCode[EMBER] = 0xff852e;
     ColorsHexCode[BLASTER_CORE] = 0xd32b34;
     ColorsHexCode[BLASTER_SEAM] = 0x253942;
+    ColorsHexCode[24] = 0x5746dc; // 4v4 indigo camp
+    ColorsHexCode[25] = 0xff8c28; // 4v4 orange camp
+    ColorsHexCode[26] = 0x67777a; // 4v4 maze stone
 
     class MegaSmasherArmor extends Addon {
         constructor(owner) {
@@ -363,6 +366,10 @@ module.exports = function installTankMechanics({ Addon, AddonById, AI, AutoTurre
         LivingEntity.handleCollision(a, b);
         if (effectiveHealth(b) < hpB) a.tankPackHit?.(b);
         if (effectiveHealth(a) < hpA) b.tankPackHit?.(a);
+        if (a.game.gamemode === "4v4") {
+            if (effectiveHealth(b) < hpB) a.game.arena.orangeHit(a, b);
+            if (effectiveHealth(a) < hpA) b.game.arena.orangeHit(b, a);
+        }
     }
 
     // Each side of a Plaguebringer carrier has its own non-refilling magazine.

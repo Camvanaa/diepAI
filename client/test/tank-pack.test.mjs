@@ -40,6 +40,421 @@ new Function("module", "require", "__dirname", packServer(bundle.text, { bots: f
 const { Game, Sandbox, Camera, Tank, Bullet, Trap, Square, Triangle, TeamEntity, Inputs, tanks } = mod.exports;
 const PRIMARY = 1, RIGHT = 1 << 7, F = 1 << 12, NO_AUTO_TARGET = 1 << 13;
 
+// Exercise the real TCPInit command queue. The fixture password exists only in this bundle.
+function adminGame(t, password = "test-room-session", four = false) {
+    const fixture = { exports: {} };
+    const createArena = new Function("module", "require", "__dirname", "process",
+        packServer(bundle.text, { bots: false }) + "\nreturn createFourArena;")(
+        fixture, createRequire(import.meta.url), fileURLToPath(new URL("../../diepcustom/", import.meta.url)),
+        { ...process, env: { ...process.env, SANDBOX_ADMIN_PASSWORD: password } });
+    const { Client, Writer, Game, Sandbox } = fixture.exports;
+    const game = new Game(four ? createArena() : Sandbox, four ? "4v4" : "Sandbox");
+    clearInterval(game._tickInterval);
+    game.entities.preTick(++game.tick);
+    t.after(() => Game.games.splice(Game.games.indexOf(game), 1));
+    function connect(ip, name = "Player") {
+        const packets = [];
+        const client = new Client({
+            getUserData: () => ({ ipAddress: ip }),
+            send(packet) { if (packet[0] === 0xf1 || packet[0] === 0xf2) packets.push(JSON.parse(Buffer.from(packet).subarray(1))); },
+            close() { client.ws = null; client.terminate(); }
+        }, game);
+        client.accessLevel = 2;
+        client.acceptClient();
+        if (!client.terminated) client.createAndSpawnPlayer(name);
+        function send(cmd, ...args) {
+            const w = new Writer().u8(6).stringNT(cmd).u8(args.length);
+            for (const arg of args) w.stringNT(String(arg));
+            const before = packets.length;
+            client.onMessage(w.write(true), true);
+            client.tick(++game.tick);
+            return packets[before];
+        }
+        return { client, packets, send, request: (...args) => send("sandbox_panel", ...args) };
+    }
+    return { game, connect, password, engine: fixture.exports };
+}
+
+test("4v4 starts immediately, limits each side to four, retains seats and blocks sandbox privileges", t => {
+    const { game, connect, password, engine } = adminGame(t, "test-room", true);
+    const peers = Array.from({ length: 9 }, (_, i) => connect("client" + i));
+    const a = game.arena;
+    assert.equal(game.gamemode, "4v4");
+    assert.equal(a.seats.size, 8);
+    assert.deepEqual(a.sides.map(side => a.getTeamPlayers(side).length), [4, 4]);
+    for (const [i, side] of a.sides.entries()) {
+        const base = side.base;
+        assert.equal(base.physicsData.values.size, 1725);
+        assert.equal(base.physicsData.values.width, 1725);
+        assert.equal(base.styleData.values.color, 3 + i);
+        assert.equal(base.styleData.values.opacity, .1);
+        for (const player of a.getTeamPlayers(side)) {
+            for (const key of ["x", "y"]) {
+                const offset = Math.abs(player.positionData.values[key] - base.positionData.values[key]);
+                assert.ok(offset + player.physicsData.values.size <= 1725 / 2);
+            }
+        }
+    }
+    assert.ok(!peers[8].client.camera.cameraData.player);
+    assert.equal(peers[0].request("login", password), undefined);
+    peers[0].send("game_set_level", "45");
+    assert.equal(peers[0].client.camera.cameraData.values.level, 1);
+    const c = peers[0].client;
+    const upgrade = id => {
+        const xor = engine.magicNum % tanks.filter(Boolean).length;
+        c.onMessage(new engine.Writer().u8(4).vi(id ^ xor).write(true), true);
+        c.tick(++game.tick);
+        return c.camera.cameraData.player.currentTank;
+    };
+    assert.equal(upgrade(6), 0);
+    c.camera.setLevel(45);
+    assert.equal(upgrade(6), 6);
+    assert.equal(upgrade(15), 15);
+    assert.equal(upgrade(71), 71);
+    const seat = a.seats.get(peers[2].client);
+    peers[2].client.terminate();
+    peers[8].client.createAndSpawnPlayer("Replacement");
+    assert.equal(a.seats.get(peers[8].client), seat);
+    for (const player of a.getAlivePlayers()) assert.equal(a.isValidSpawnLocation(player.positionData.x, player.positionData.y), true);
+    a.refill();
+    for (const slot of a.camps) assert.ok(a.isValidSpawnLocation(slot.x, slot.y), "Wall at camp " + slot.x + ", " + slot.y);
+    const first = a.camps[0];
+    first.shape.delete();
+    a.refill();
+    assert.equal(first.shape, null);
+    game.tick += 300;
+    a.refill();
+    assert.ok(first.shape.hash);
+    for (let x = -6800; x <= 6800; x += 100) {
+        for (const [u, v] of [[x, 6800], [x, -6800], [-6800, x], [6800, x], [x, -x], [x, x]])
+            assert.ok(a.isValidSpawnLocation(u, v), "Blocked lane");
+    }
+});
+
+test("4v4 jungle squares respawn 70 seconds after death, other neutral camps still take 12 seconds", t => {
+    const { game, connect, engine } = adminGame(t, "", true);
+    const player = connect("blue").client.camera.cameraData.player;
+    const a = game.arena;
+    a.refill();
+    const square = a.camps.find(slot => slot.type === engine.Square);
+    const triangle = a.camps.find(slot => slot.type === engine.Triangle);
+    const start = game.tick;
+    for (const slot of [square, triangle]) slot.shape.receiveDamage(player, 1000);
+    a.refill();
+    for (const [slot, seconds] of [[triangle, 12], [square, 70]]) {
+        game.tick = start + seconds * 25 - 1;
+        a.refill();
+        assert.equal(slot.shape, null);
+        game.tick++;
+        a.refill();
+        assert.ok(slot.shape instanceof slot.type);
+        assert.equal(slot.shape.healthData.values.health, slot.shape.healthData.values.maxHealth);
+    }
+});
+
+test("T board reports authoritative XP, level and only owned slots in ordinary and team games", t => {
+    for (const four of [false, true]) {
+        const { connect } = adminGame(t, "", four);
+        const blue = connect("one", "First");
+        const red = connect("two", "Second");
+        const tank = blue.client.camera.cameraData.player;
+        tank.cameraEntity.addScore(3500);
+        tank.equipment = [0, 37, null, null, null, 2, 3, 9];
+        const rows = red.send("match_board");
+        assert.equal(rows.length, 2);
+        assert.equal(rows[0].level, blue.client.camera.cameraData.values.level);
+        assert.equal(rows[0].xp, 3500);
+        assert.equal(rows[0].name, "First");
+        assert.deepEqual(rows[0].equipment, tank.equipment.slice(0, 7));
+        assert.deepEqual(rows[1].equipment, []);
+        assert.equal(rows[1].self, true);
+        assert.deepEqual(rows.map(r => r.team), four ? [1, 2] : [0, 0]);
+    }
+});
+
+test("4v4 spawns 18 opposing XP shapes every 45s, expires them after 25s and upgrades the waves", t => {
+    const { game, connect } = adminGame(t, "test-room", true);
+    const blue = connect("blue").client.camera.cameraData.player;
+    const red = connect("red").client.camera.cameraData.player;
+    const a = game.arena;
+    const wave = seconds => {
+        game.tick = a.startTick + seconds * 25;
+        a.refill();
+        return a.wave.slice();
+    };
+    assert.equal(wave(40).length, 0);
+    assert.equal(wave(44).length, 0);
+    const first = wave(45);
+    assert.equal(first.length, 18);
+    assert.ok(first.every(e => e.scoreReward === 500 && e.physicsData.values.sides === 4));
+    const brick = first[0];
+    assert.equal(brick.physicsData.values.size, 55 * Math.SQRT1_2 * 1.3);
+    assert.equal(brick.relationsData.team, blue.relationsData.team);
+    brick.receiveDamage(blue, 1000);
+    brick.receiveDamage(a.camps[0].shape, 1000);
+    assert.equal(brick.healthData.values.health, 400);
+    const score = red.cameraEntity.cameraData.values.score;
+    brick.receiveDamage(red, 10000);
+    assert.equal(red.cameraEntity.cameraData.values.score, score + 500);
+    assert.ok(wave(69).some(e => e.hash));
+    assert.equal(wave(70).length, 0);
+    assert.ok(first.every(e => !e.hash));
+    assert.equal(red.cameraEntity.cameraData.values.score, score + 500);
+    assert.equal(wave(89).length, 0);
+    for (const [time, expected] of [[90, [500, 500, 500]], [225, [500, 500, 500]],
+        [270, [500, 500, 1500]], [585, [500, 500, 1500]], [630, [500, 1500, 2500]]]) {
+        const items = wave(time);
+        assert.equal(items.length, 18);
+        for (const side of a.sides) {
+            const own = items.filter(e => e.relationsData.team === side);
+            assert.equal(own.length, 9);
+            for (let i = 0; i < 9; i += 3) assert.deepEqual(own.slice(i, i + 3).map(e => e.scoreReward).sort((x, y) => x - y), expected);
+        }
+    }
+});
+
+test("4v4 lane and buff HP grow in 3-minute steps, cap at 30 minutes and reset on an empty room", t => {
+    const { game, connect } = adminGame(t, "", true);
+    const { client } = connect("blue");
+    const a = game.arena;
+    const at = seconds => {
+        game.tick = a.startTick + seconds * 25;
+        a.refill();
+    };
+    at(45);
+    const damaged = a.buffCamps[0].shape;
+    damaged.receiveDamage(client.camera.cameraData.player, 100);
+    at(179);
+    assert.equal(damaged.healthData.values.health, 700);
+    for (const [time, lane, buff] of [[180, 810, 1620], [360, 1220, 2440], [900, 2450, 4900],
+        [1755, 4090, 8180], [1800, 4500, 9000], [1845, 4500, 9000], [3600, 4500, 9000]]) {
+        at(time);
+        assert.equal(a.wave.length, 18);
+        assert.ok(a.wave.every(b => b.healthData.values.maxHealth === lane && b.healthData.values.health === lane));
+        assert.ok(a.buffCamps.every(c => c.shape.healthData.values.maxHealth === buff));
+        assert.equal(damaged.healthData.values.health, buff - 100);
+        assert.equal(a.buffCamps[1].shape.healthData.values.health, buff);
+    }
+    client.terminate();
+    a.refill();
+    assert.equal(a.startTick, null);
+    assert.equal(a.wave.length, 0);
+    assert.ok(a.buffCamps.every(c => c.shape.healthData.values.health === 800));
+});
+
+test("4v4 buff camps respawn after 120s and transfer only the remaining 90s effect after a kill", t => {
+    const { game, connect } = adminGame(t, "test-room", true);
+    const a = game.arena;
+    const blue = connect("blue").client.camera.cameraData.player;
+    const red = connect("red").client.camera.cameraData.player;
+    a.refill();
+    assert.deepEqual(a.buffCamps.map(c => c.kind), ["indigo", "orange", "indigo", "orange"]);
+    for (const { x, y, shape } of a.buffCamps) {
+        assert.ok(a.isValidSpawnLocation(x, y));
+        assert.equal(shape.healthData.values.health, 800);
+        assert.equal(shape.scoreReward, 3000);
+    }
+    game.tick = a.startTick + 2700 * 25;
+    a.refill();
+    assert.equal(a.buffCamps[0].shape.healthData.values.health, 9000);
+    const [indigo, orange] = a.buffCamps;
+    blue.cameraEntity.setLevel(45);
+    red.cameraEntity.setLevel(45);
+    const camera = blue.cameraEntity.cameraData.values;
+    const speed = camera.movementSpeed, reload = blue.reloadTime, score = camera.score;
+    indigo.shape.receiveDamage(blue, 10000);
+    assert.equal(camera.score, score + 3000);
+    orange.shape.receiveDamage(blue, 10000);
+    assert.equal(camera.score, score + 6000);
+    assert.equal(camera.movementSpeed, speed * 1.1);
+    assert.equal(blue.reloadTime, reload / 1.2);
+    const expiry = game.tick + 90 * 25;
+    assert.equal(blue.campEffects.orange, expiry);
+    a.refill();
+    for (const key of ["orangeParticles", "indigoParticles"]) {
+        const parts = blue.campEffects[key];
+        assert.equal(parts.length, 4);
+        assert.ok(parts.every(p => p.physicsData.values.sides === 3 && !p.isPhysical));
+        assert.equal(new Set(parts.map(p => p.physicsData.values.size)).size, 4);
+    }
+    game.tick += 20 * 25;
+    blue.damageReduction = 1;
+    blue.receiveDamage(red, 100000);
+    a.refill();
+    assert.equal(red.campEffects.orange, expiry);
+    assert.equal(red.campEffects.indigo, expiry);
+    assert.equal(blue.campEffects, undefined);
+    game.tick = expiry - 1;
+    a.refill();
+    assert.equal(red.campEffects.orange, expiry);
+    game.tick = expiry;
+    a.refill();
+    assert.equal(red.campEffects, undefined);
+    assert.equal(red.reloadTime, reload);
+    assert.equal(indigo.shape, null);
+    game.tick += 30 * 25 - 1;
+    a.refill();
+    assert.equal(indigo.shape, null);
+    game.tick++;
+    a.refill();
+    assert.equal(indigo.shape.healthData.values.health, 9000);
+});
+
+test("4v4 orange damage applies once per bullet and at 1s intervals on body or drone contact, slows for 3s", t => {
+    const { game, connect, engine } = adminGame(t, "test-room", true);
+    const a = game.arena;
+    const blue = connect("blue").client.camera.cameraData.player;
+    const red = connect("red").client.camera.cameraData.player;
+    const ally = connect("ally").client.camera.cameraData.player;
+    for (const tank of [blue, red, ally]) { tank.cameraEntity.setLevel(45); tank.damageReduction = 1; }
+    a.refill();
+    a.buffCamps[1].shape.receiveDamage(blue, 1000);
+    const speed = red.cameraEntity.cameraData.values.movementSpeed;
+    const hp = red.healthData.values.health;
+    const shoot = () => {
+        blue.inputs.flags = PRIMARY;
+        for (let i = 0; i < 18; i++) blue.tick(++game.tick);
+        return game.entities.inner.filter(s => s instanceof engine.Bullet && s.tank === blue).at(-1);
+    };
+    const bullet = shoot();
+    a.orangeHit(bullet, red);
+    assert.equal(red.healthData.values.health, hp - 15);
+    assert.equal(red.cameraEntity.cameraData.values.movementSpeed, speed * .9);
+    game.tick += 25;
+    a.orangeHit(bullet, red);
+    assert.equal(red.healthData.values.health, hp - 15);
+    a.orangeHit(blue, ally);
+    assert.equal(ally.campEffects, undefined);
+    blue.setTank(12);
+    const drone = shoot();
+    assert.notEqual(drone, bullet);
+    for (const source of [drone, blue]) {
+        const before = red.healthData.values.health;
+        a.orangeHit(source, red);
+        game.tick += 24;
+        a.orangeHit(source, red);
+        assert.equal(red.healthData.values.health, before - 15);
+        game.tick++;
+        a.orangeHit(source, red);
+        assert.equal(red.healthData.values.health, before - 30);
+    }
+    game.tick += 74;
+    a.refill();
+    assert.equal(red.cameraEntity.cameraData.values.movementSpeed, speed * .9);
+    game.tick++;
+    a.refill();
+    assert.equal(red.cameraEntity.cameraData.values.movementSpeed, speed);
+});
+
+test("sandbox admin access is server checked, room scoped, rate limited and revocable", t => {
+    const { game, connect, password } = adminGame(t);
+    const host = connect("host"), guest = connect("guest", "Guest");
+    assert.equal(guest.request("size", 5000).role, "guest");
+    assert.equal(guest.request("status").roster, undefined);
+    for (let i = 0; i < 5; i++) assert.equal(guest.request("login", "invalid").role, "guest");
+    assert.match(connect("guest").request("login", password).message, /Too many/);
+    assert.equal(host.request("login", password).role, "owner");
+    assert.equal(host.client.accessLevel, 2);
+    const roster = host.request("status").roster;
+    const id = roster.find(p => p.name === "Guest").id;
+    host.request("grant", id);
+    assert.equal(guest.request("status").role, "admin");
+    assert.equal(guest.request("size", 5000).width, 5000);
+    assert.equal(guest.request("size", 99999).width, 5000);
+    host.request("revoke", id);
+    guest.request("size", 4000);
+    assert.equal(game.arena.width, 5000);
+    assert.equal(connect("host").request("status").role, "guest");
+    assert.equal(host.request("logout").role, "guest");
+    game.gamemode = "duel1";
+    assert.equal(host.request("login", password), undefined);
+});
+
+test("sandbox admin can manage bounds, shape counts, bosses, teams and autonomous tanks", t => {
+    const { game, connect, password } = adminGame(t);
+    const host = connect("host");
+    const second = connect("guest");
+    const admin = host.request;
+    admin("login", password);
+    admin("size", 6200);
+    game.arena.tick(++game.tick);
+    assert.equal(game.arena.width, 6200);
+    admin("shapes", 5);
+    game.arena.tick(++game.tick);
+    assert.equal(game.arena.shapes.shapes.length, 5);
+    admin("shapes", 0);
+    assert.equal(game.arena.shapes.shapes.length, 0);
+    admin("shapes", -1);
+    assert.equal(game.arena.shapes.wantedShapes, 25);
+    assert.equal(admin("bots", 48, 45, 17).bots, 0);
+    assert.equal(admin("bots", 48, 45, 2).bots, 2);
+    const bots = game.entities.inner.filter(v => v?.nameData?.values.name.startsWith("Bot "));
+    assert.equal(bots.length, 2);
+    assert.ok(bots.every(v => v.currentTank === 48 && v.cameraEntity.cameraData.values.level === 45));
+    const one = host.client.camera.cameraData.player;
+    const two = second.client.camera.cameraData.player;
+    assert.equal(admin("mode", 2).mode, 2);
+    assert.notEqual(one.relationsData.team, two.relationsData.team);
+    assert.equal(one.barrels[0].relationsData.team, one.relationsData.team);
+    assert.equal(admin("mode", 4).mode, 4);
+    assert.equal(new Set([one, two, ...bots].map(v => v.relationsData.team)).size, 4);
+    for (let i = 0; i < 5; i++) {
+        game.entities.tick(game.tick);
+        game.entities.postTick(game.tick);
+        game.entities.preTick(++game.tick);
+    }
+    assert.equal(admin("mode", 0).mode, 0);
+    assert.equal(one.relationsData.team, host.client.camera);
+    assert.equal(admin("clearBots").bots, 0);
+    assert.ok(bots.every(v => !v.hash && !v.cameraEntity.hash));
+    assert.equal(admin("bosses", 1).bosses, true);
+    assert.equal(admin("boss").boss, true);
+    assert.equal(admin("clearBoss").boss, false);
+    assert.equal(admin("bosses", 0).bosses, false);
+    admin("cheats", 0);
+    second.send("game_set_level", "45");
+    assert.equal(second.client.camera.cameraData.values.level, 1);
+    admin("cheats", 1);
+    second.send("game_set_level", "45");
+    assert.equal(second.client.camera.cameraData.values.level, 45);
+    admin("size", 0);
+    assert.equal(game.arena.width, 3500);
+});
+
+test("sandbox admin bans stay local to the room and protect administrators sharing an address", t => {
+    const { connect, password } = adminGame(t);
+    const host = connect("local"), other = connect("local", "Shared"), peer = connect("peer", "Remote");
+    const { roster } = host.request("login", password);
+    const id = name => roster.find(p => p.name === name).id;
+    assert.match(host.request("ban", id("Shared")).message, /Shared/);
+    assert.ok(!other.client.terminated);
+    host.request("kick", id("Shared"));
+    assert.ok(other.client.terminated);
+    assert.equal(host.request("ban", id("Remote")).bans.length, 1);
+    assert.ok(peer.client.terminated);
+    assert.ok(connect("peer").client.terminated);
+    host.request("unban", id("Remote"));
+    assert.ok(!connect("peer").client.terminated);
+});
+
+test("a board or admin refresh cannot swallow a simultaneous sandbox login", t => {
+    const { connect, engine, password } = adminGame(t);
+    for (const cmd of ["match_board", "sandbox_panel"]) {
+        const peer = connect(cmd);
+        const w = new engine.Writer().u8(6).stringNT(cmd);
+        if (cmd === "match_board") w.u8(0);
+        else w.u8(1).stringNT("status");
+        peer.client.onMessage(w.write(true), true);
+        peer.request("login", password);
+        assert.equal(peer.packets.at(-1).role, "owner");
+    }
+});
+
+test("sandbox admin stays disabled without a configured server password", t => {
+    const { connect } = adminGame(t, "");
+    assert.equal(connect("host").request("login", ""), undefined);
+});
+
 test("the packed catalog matches the definitions and keeps Sandbox upgrades out of the base tree", () => {
     const base = structuredClone(baseTanks);
     const { catalog, standard, sandbox } = makeLiveTankTable(base);
@@ -200,6 +615,19 @@ test("Harasser keeps the Tri-Angle guns and adds a pair of narrow side launchers
     assert.deepEqual(sides.map(g => g.angle), [Math.PI / 2, -Math.PI / 2]);
     assert.deepEqual(sides.map(g => g.offset), [-5, 5]);
     assert.ok(sides.every(g => g.isTrapezoid && g.trapezoidDirection === Math.PI && g.size === 69 && g.width === 26.25));
+});
+
+test("all four Battleship swarms gain 45% penetration without changing Harasser or the training table", () => {
+    const { tank, run, fired } = spawn(48);
+    assert.equal(tank.barrels.length, 4);
+    run(PRIMARY, 30);
+    for (const [i, barrel] of tank.barrels.entries()) {
+        const base = baseTanks[48].barrels[i].bullet;
+        assert.deepEqual(barrel.definition.bullet, { ...base, health: base.health * 1.45 });
+        const swarm = fired().find(s => s.barrelEntity === barrel);
+        assert.equal(swarm.healthData.values.maxHealth, 2 * 1.45);
+    }
+    assert.equal(tanks[76].barrels.find(b => b.bullet.type === "swarm").bullet.health, 0.45);
 });
 
 test("each Harasser launcher fires once per two Battleship volleys at every reload level", () => {
@@ -2127,13 +2555,13 @@ test("Blaster rockets born on the click wait for a new press, including a fast r
     assert.ok(fired().every(e => e instanceof Trap && e.positionData.values.x === x && e.positionData.values.y === y));
 });
 
-test("Blaster slows to rest at 75% of the horizontal half-view and can still detonate", () => {
+test("Blaster slows to rest at 37.5% of the horizontal half-view and can still detonate", () => {
     let lastTravelTime = Infinity;
     for (let level = 0; level <= 7; level++) {
         const { game, tank, advance } = skillPlayer(70);
         tank.cameraEntity.setStat(4, level);
         tank.inputs.mouse.x = level % 2 ? -4000 : 4000;
-        const reach = 0.75 * 960 / tank.cameraEntity.cameraData.values.FOV;
+        const reach = 0.375 * 960 / tank.cameraEntity.cameraData.values.FOV;
         advance(PRIMARY);
         const shell = game.entities.inner.find(e => e instanceof Bullet && e.tank === tank);
         const pos = shell.positionData.values;

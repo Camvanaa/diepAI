@@ -19,7 +19,6 @@ export const TOGGLES: readonly { convar: string; label: string }[] = [
     { convar: "ren_names", label: "Names" },
     { convar: "ren_health_bars", label: "Health bars" },
     { convar: "ren_minimap", label: "Minimap" },
-    { convar: "ren_scoreboard", label: "Scoreboard" },
     { convar: "ren_fps", label: "FPS counter" },
     { convar: "ren_perf", label: "Ping and render stats" },
     { convar: "no_retina", label: "Low resolution (faster)" },

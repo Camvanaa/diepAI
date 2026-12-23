@@ -10,16 +10,7 @@ async (page) => {
             if (status !== 404) throw new Error(`${path}: retired route returned ${status}`);
         }
         await retired.close();
-        await context.addInitScript(() => {
-            if (!['/', '/static/'].includes(location.pathname)) return;
-            window.labels = new Set();
-            const fillText = CanvasRenderingContext2D.prototype.fillText;
-            CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
-                if (/^(Changelog|Game mode|Updated recently|diepAI$)|\bFPS\b/.test(text)) labels.add(text);
-                return fillText.call(this, text, ...args);
-            };
-            localStorage.setItem('gamemode', 'sandbox');
-        });
+        await context.addInitScript(() => localStorage.setItem('gamemode', 'sandbox'));
         const result = [];
         for (const [path, perf] of [['/', true], ['/?perf=0', false], ['/?perf=0&fps=1', false]]) {
             const p = await context.newPage();
@@ -29,17 +20,21 @@ async (page) => {
                 p.on('websocket', ws => sockets.push(new URL(ws.url()).pathname));
                 p.on('pageerror', err => errors.push(err.message));
                 await p.goto(new URL(path, base).href);
-                await p.waitForFunction(() => __DIEP_NATIVE__?.net.state.accepted && labels.has('Game mode') && labels.has('diepAI'));
+                await p.waitForFunction(() => window.__DIEP_NATIVE__?.net.state.accepted);
+                await p.locator('.ah-lobby[aria-label="diepAI"] [aria-label="Game mode"]').waitFor();
+                if (await p.locator('#petal-shop').count()) throw new Error(`${path}: shop mounted in lobby`);
                 if (await p.title() !== 'diepAI' || await p.locator('#source-link').getAttribute('href') !== 'https://github.com/Camvanaa/diepAI') {
                     throw new Error(`${path}: missing public brand or source link`);
                 }
                 const expectedFps = perf || path.includes('fps=1');
-                if (expectedFps) await p.waitForFunction(() => [...labels].some(s => s.includes(' FPS')));
-                const hud = await p.evaluate(() => ({
-                    changelog: labels.has('Changelog') || labels.has('Updated recently'),
-                    perf: [...labels].some(s => s.includes('render ') && s.includes('decode ')),
-                    fps: [...labels].some(s => s.includes(' FPS')),
-                }));
+                const counter = p.locator('.ah-perf:visible');
+                if (expectedFps) await counter.filter({ hasText: ' FPS' }).waitFor();
+                const stats = await counter.count() ? await counter.innerText() : '';
+                const hud = {
+                    changelog: /Changelog|Updated recently/.test(await p.locator('.ah-lobby').innerText()),
+                    perf: stats.includes('render ') && stats.includes('decode '),
+                    fps: stats.includes(' FPS'),
+                };
                 if (hud.changelog || hud.perf !== perf || hud.fps !== expectedFps) throw new Error(`${path}: unexpected lobby HUD ${JSON.stringify(hud)}`);
                 if (!requests.includes(new URL('/app.js', base).href) || requests.some(u => new URL(u).origin !== base.origin || /\.wasm(\?|$)/i.test(u)) ||
                     sockets.join() !== '/sandbox' || errors.length) throw new Error(`${path}: standalone isolation failed`);

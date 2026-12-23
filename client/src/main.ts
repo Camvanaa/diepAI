@@ -5,6 +5,8 @@ import { ColorPalette } from "./render/colors";
 import { HudRenderer } from "./render/hud";
 import { TextCache } from "./render/textCache";
 import { ArenaHud } from "./ui/arena/arenaHud";
+import { PetalShop } from "./ui/arena/petalShop";
+import { SandboxPanel } from "./ui/arena/sandboxPanel";
 import { type FrameInputContext, WorldRenderer } from "./render/world";
 import { GameConsole } from "./ui/console";
 import { RoomChat } from "./ui/roomChat";
@@ -82,7 +84,11 @@ async function bootstrap(): Promise<void> {
     let hud!: HudRenderer | ArenaHud;
     let gameConsole!: GameConsole;
     let roomChat: RoomChat | undefined;
+    let admin: SandboxPanel | undefined;
+    const shop = mix ? undefined : new PetalShop(stage, () => inputCtrl.resetHeld());
     const toggleConsole = () => {
+        admin?.close();
+        shop?.close();
         roomChat?.close();
         gameConsole.toggle();
         inputCtrl?.resetHeld();
@@ -94,7 +100,11 @@ async function bootstrap(): Promise<void> {
             hud?.refreshServerButtons();
         },
         onStatusChange: (status, detail) => {
-            if (status !== "connected") roomChat?.reset();
+            if (status !== "connected") {
+                roomChat?.reset();
+                admin?.reset();
+                shop?.close();
+            }
             if (status === "connecting") {
                 renderer.resetCamera();
                 if (!mix) inputCtrl?.resetHeld(true);
@@ -108,8 +118,12 @@ async function bootstrap(): Promise<void> {
         },
         onAccept: () => {
             hud?.updateActiveModeButton();
+            if (admin && net.currentGamemode === "sandbox") net.sendCommand("sandbox_panel", ["status"]);
         },
+        onSandboxStatus: status => admin?.receive(status),
+        onMatchBoard: rows => { if (hud instanceof ArenaHud) hud.board.receive(rows); },
         onUpdate: (_tick, now) => {
+            if (shop?.isOpen && !net.state.isAlive()) shop.close();
             roomChat?.setAvailable(net.canChat);
             inputCtrl?.onServerUpdate(now);
         },
@@ -159,6 +173,15 @@ async function bootstrap(): Promise<void> {
         showToggle: !mix,
     }, stage);
     if (hud instanceof ArenaHud) hud.applySavedSettings();
+    if (!mix) admin = new SandboxPanel(stage, net, () => {
+        if (admin?.isOpen) {
+            hud.showClassTree = false;
+            hud.showScoreboard = false;
+            roomChat?.close();
+            gameConsole.setOpen(false);
+        }
+        inputCtrl?.resetHeld();
+    });
 
     // Cached HTML from before the release is still playable with the new bundle.
     const chatTemplate = stage.querySelector<HTMLTemplateElement>("#room-chat-template");
@@ -183,7 +206,20 @@ async function bootstrap(): Promise<void> {
             isChatOpen: () => roomChat?.isOpen ?? false,
             onOpenChat: () => roomChat?.open() ?? false,
             onCloseChat: () => roomChat?.close(),
+            isShopOpen: () => shop?.isOpen ?? false,
+            isAdminOpen: () => admin?.isOpen ?? false,
+            onToggleAdmin: () => admin?.toggle(),
+            onToggleBoard: () => {
+                hud.showClassTree = false;
+                hud.showScoreboard = !hud.showScoreboard;
+            },
+            onToggleShop: shop && (() => {
+                hud.showClassTree = false;
+                hud.showScoreboard = false;
+                shop.toggle();
+            }),
             onToggleUpgradeTree: () => {
+                hud.showScoreboard = false;
                 hud.showClassTree = !hud.showClassTree;
             },
         },

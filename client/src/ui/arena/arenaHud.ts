@@ -4,7 +4,8 @@ import { ArenaFlags, STAT_COUNT, type TankDef } from "../../protocol/constants";
 import { NOTIFICATION_FADE_MS, type NotificationItem, type WorldState } from "../../protocol/state";
 import type { ColorPalette } from "../../render/colors";
 import { TankSpriteCache } from "../../render/geometry";
-import { formatDuration, formatNumber, formatScoreShort } from "../../render/hud";
+import { formatDuration, formatNumber } from "../../render/hud";
+import { MatchBoard } from "./matchBoard";
 import type { WorldRenderer } from "../../render/world";
 import { el, noFocus, paint, setShown, setStyle, setText, toggleClass, withIcon } from "./dom";
 import { ICONS } from "./icons";
@@ -30,14 +31,13 @@ interface StatRow {
 
 interface Card { button: HTMLButtonElement; preview: TankCanvas; def: TankDef }
 
-interface BoardRow { li: HTMLLIElement; fill: HTMLElement; label: HTMLElement; icon: TankCanvas }
 
 interface DeathSummary { tick: number; tank: TankDef | null; name: string; killer: string; score: string; level: string; time: string }
 
 /** The standalone page's DOM interface. It reads the same state and calls the same actions as HudRenderer. */
 export class ArenaHud {
     public showUpgrades = true;
-    public showScoreboard = true;
+    public showScoreboard = false;
     public upgradesIgnored = false;
     public showClassTree = false;
     public observeMenuTargets = false;
@@ -84,9 +84,7 @@ export class ArenaHud {
     private readonly mapBox: HTMLElement;
     private readonly mapCtx: CanvasRenderingContext2D;
     private readonly players: HTMLElement;
-    private readonly board: HTMLElement;
-    private readonly boardList: HTMLOListElement;
-    private readonly boardRows: BoardRow[] = [];
+    public readonly board: MatchBoard;
 
     private readonly toasts: HTMLElement;
     private readonly toastEls = new Map<NotificationItem, HTMLElement>();
@@ -224,10 +222,9 @@ export class ArenaHud {
         this.mapCtx = mapCanvas.getContext("2d")!;
         this.mapBox = el("div", "ah-map", {}, [mapCanvas]);
         this.players = el("div", "ah-players ol");
-        this.boardList = el("ol");
-        this.board = el("section", "ah-board", { "aria-label": "Scoreboard" }, [el("div", "ah-board-head ol", {}, ["Scoreboard"]), this.boardList]);
-        this.tr = el("div", "ah-tr", {}, [this.mapBox, this.players, this.board]);
-        this.mapBox.hidden = this.players.hidden = this.board.hidden = true;
+        this.board = new MatchBoard(net);
+        this.tr = el("div", "ah-tr", {}, [this.mapBox, this.players]);
+        this.mapBox.hidden = this.players.hidden = true;
 
         this.toasts = el("div", "ah-toasts", { "aria-live": "polite" });
 
@@ -274,7 +271,7 @@ export class ArenaHud {
         for (const layer of [this.lobby, this.death, this.tree]) layer.inert = true;
         this.root.append(this.scrim, this.wait, this.tr, this.toasts, this.player, this.stats, this.upgrades, this.restoreBtn,
             this.lobby, this.death, this.tree, this.panels.menu, this.panels.modal, this.perf);
-        stage.append(this.root);
+        stage.append(this.root, this.board.panel);
 
         if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => this.measureTopRight()).observe(this.tr);
     }
@@ -386,7 +383,7 @@ export class ArenaHud {
     }
 
     private measureTopRight(): void {
-        const visible = !this.mapBox.hidden || !this.board.hidden || !this.players.hidden;
+        const visible = !this.mapBox.hidden || !this.players.hidden;
         this.topRightBottom = visible ? this.tr.offsetTop + this.tr.offsetHeight : 0;
     }
 
@@ -441,6 +438,8 @@ export class ArenaHud {
         this.updateStats(state, alive, now);
         this.updateUpgrades(state, alive, dpr, previewNow);
         this.updateTopRight(state, alive, deathScreen, dpr);
+        if (!alive || !state.arena || (state.arena.arenaFlags & ArenaFlags.hiddenScores)) this.showScoreboard = false;
+        this.board.update(this.showScoreboard, now);
         this.updateToasts(state, alive, now);
         this.updateDeath(state, deathScreen, now, dpr);
         if (waiting && state.arena) {
@@ -641,40 +640,13 @@ export class ArenaHud {
         const mapOn = config.showMinimap && !!arena;
         const box = mapOn && (alive || deathScreen || config.minimapViewport);
         const playerCount = state.globalPlayerCount;
-        const rows = this.showScoreboard && arena && (arena.arenaFlags & ArenaFlags.hiddenScores) === 0
-            ? Math.min(10, arena.scoreboardAmount) : 0;
         let changed = false;
         if (this.mapBox.hidden === box) { this.mapBox.hidden = !box; changed = true; }
         const showPlayers = mapOn && playerCount > 0 && !this.screen.startsWith("lobby");
         if (this.players.hidden === showPlayers) { this.players.hidden = !showPlayers; changed = true; }
-        if (this.board.hidden === rows > 0) { this.board.hidden = rows <= 0; changed = true; }
         if (showPlayers) setText(this.players, `${playerCount} players`);
         if (box) this.renderer.drawMinimapView(this.mapCtx, state, Math.round((this.compact ? 7 : 9.4) * this.unitPx), dpr, this.palette.background);
 
-        if (rows > 0 && arena) {
-            while (this.boardRows.length < rows) {
-                const fill = el("i"), label = el("span", "ol"), icon = new TankCanvas(this.sprites);
-                const li = el("li", "", {}, [fill, label, icon.el]);
-                this.boardList.append(li);
-                this.boardRows.push({ li, fill, label, icon });
-                changed = true;
-            }
-            const max = arena.scoreboardScores[0];
-            const iconSize = Math.round(1.9 * (this.compact ? .86 : 1) * this.unitPx);
-            for (let i = 0; i < this.boardRows.length; i++) {
-                const row = this.boardRows[i];
-                if (row.li.hidden === i < rows) { row.li.hidden = i >= rows; changed = true; }
-                if (i >= rows) continue;
-                const score = arena.scoreboardScores[i];
-                const name = arena.scoreboardNames[i] || "";
-                const suffix = arena.scoreboardSuffixes[i] || "";
-                const ratio = max > 0 ? Math.max(0, Math.min(1, score / max)) : 1;
-                setStyle(row.fill, "--c", this.palette.get(arena.scoreboardColors[i]).fill);
-                setStyle(row.fill, "transform", `scaleX(${ratio.toFixed(4)})`);
-                setText(row.label, `${name || "unnamed"}${suffix ? " " + suffix : ""} - ${formatScoreShort(score)}`);
-                row.icon.draw(this.net.getTank(arena.scoreboardTanks[i]), this.palette, iconSize, dpr, .13 * this.unitPx / 18, Math.PI, .5, false);
-            }
-        }
         if (changed) this.measureTopRight();
     }
 

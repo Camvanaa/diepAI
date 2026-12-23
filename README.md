@@ -66,7 +66,8 @@ To edit a Sandbox tank, search for its name in [SandboxTankDefinitions.json](bot
 | Flame Thrower | Both barrels reach 1.2× the original range, down from 1.5×. Direct damage falls linearly from 100% at the muzzle to 62.5% at half range and 25% at maximum range. Flame Duration uses the penetration slot. Each of its seven points adds 1.5 projectile HP and 0.75 seconds of burn time, starting at 2 HP and 0.5 seconds. Reload only affects fire rate. Every half second, burning deals 20% of upgraded base damage at any range (5.6 at seven Flame Damage points). Additional hits refresh the duration without stacking or postponing a pulse. The ember squares vary in size up to 80% of the flame size and use the shooter's team color or orange for unteamed players. |
 | Skimmer and Rocketeer | Both main guns have a reload factor of 3.5. Skimmer's missiles and secondary shots are 15% larger. Its missiles have 4× penetration and its secondary shots have 0.6× damage and 0.4× penetration. Rocketeer missiles have 8× penetration. |
 | Glider | Upgrade from Destroyer at level 45 in Sandbox. The launcher has 4 reload and 3 recoil. Its missiles last 4 seconds with 4× penetration, 1× damage and 0.5× speed. Two rear guns fire together at 36° to either side of the rear axis with 0.75 reload and 3.2 recoil. Each shot lasts 1.5 seconds with 1× speed, 0.6× damage and 0.6× penetration. |
-| Blaster | Shells slow to a stop at 75% of the distance from the firing position to the horizontal edge of the view. Bullet Speed shortens the travel time. Right click to detonate all moving and stationary shells once per press. Each shell retains its lifetime, 15% smaller radius, three panels and dark red center. Each explosion releases 24 traps in two rings of six and a staggered outer ring of twelve. Fragment reach drops another 10% to 60.75% of the original. Individual trap stats stay the same. |
+| Battleship | All four swarm launchers have a penetration multiplier of 1.45. |
+| Blaster | Shells slow to a stop at 37.5% of the distance from the firing position to the horizontal edge of the view. Bullet Speed shortens the travel time. Right click to detonate all moving and stationary shells once per press. Each shell retains its lifetime, 15% smaller radius, three panels and dark red center. Each explosion releases 24 traps in two rings of six and a staggered outer ring of twelve. Fragment reach drops another 10% to 60.75% of the original. Individual trap stats stay the same. |
 | Star (formerly Triassassin) | The body and guards are 15% smaller at 1× movement speed and 0.8× incoming knockback. Three equal pentagons spin at 0.5×, 1× and 1.5× Smasher’s rotation speed. Each Health Regen point adds one triangle slot, from 1 to 11. Native shows captured triangles shrinking to 55% of their original radius over 0.32 seconds. They take half knockback and push as hard as ordinary triangles. The smaller body keeps the same orbit distances, including the 10% bonus on left click and the tight orbit on right click. |
 | Landmine, Auto Smasher and Cell | 1.15× base speed and 0.8× incoming knockback. Landmine's cloak still multiplies its speed by 1.2. Auto Smasher’s two barrels share one rotating mount and target, with staggered fire. |
 | Spike | 1.1× base speed and 0.8× incoming knockback. Hold right click to spend the red energy bar for 30% more speed and double body damage. All four guards rotate at 75% of their original speed normally and 150% while boosting. Acceleration replaces Reload and adds 0.25s per point to a 1s burst, up to 3.5s. Energy starts recharging immediately after release or exhaustion at 4% per second (25s from empty), independent of Health Regen. After exhaustion, release and press again to boost. |
@@ -78,6 +79,41 @@ In Native, press **N** to break all current turret and drone locks and turn off 
 Only Auto 3 and Auto 5 scan a square centered on the tank with sides equal to the horizontal view width. Other automatic turrets keep their circular range of 1,870 units. All turrets lead moving targets using projectile speed, launch impulse, drag and muzzle position. Auto 3 and Auto 5 retain 10% longer barrels and 1.25× bullet speed. Drones keep their 10% larger circular range (900 to 990 for standard drones). Within their firing arcs, both turrets and drones prioritize visible enemy players over shapes. A valid player lock stays stable. Cloaking breaks it immediately, including during the fade and while a nearby Landmine is translucent. Drones lead moving targets and account for their own drift.
 
 Rebuild the patched server and Native client together, then refresh open tabs. Run `node bot/build.mjs --live` and `node --test bot/out/cloaktest.js client/test/tank-pack.test.mjs client/test/render-entity.test.mjs` for model-free checks.
+
+### 4v4 practice
+
+Open **4v4** from the Native lobby or use `/?mode=4v4`. A player gets a seat on the smaller team when they spawn. Each team has four seats and players keep their seats through death until disconnecting. There is no countdown or win condition. The full Sandbox class tree is available through normal leveling. Sandbox cheats and admin commands are disabled.
+
+Three lanes connect the blue base in the southwest and the red base in the northeast. Each base measures 1,725 × 1,725 units. The arena uses the standard grid and team colors, with dark gray jungle walls on the minimap. Neutral jungle squares respawn 70 seconds after defeat. Ordinary jungle triangles and pentagons respawn after 12 seconds. The first player spawn starts the practice clock, which resets when the last player leaves.
+
+| Wave time | Bricks per team at each crossing |
+| --- | --- |
+| 0:45 through 3:45 | Three squares |
+| 4:30 through 9:45 | Two squares and a triangle |
+| 10:30 onward | A square, a triangle and a pentagon |
+
+Waves appear every 45 seconds and expire after 25 seconds. Only the opposing team can break them. Lane squares, triangles and pentagons have 1.3× normal size and grant 500, 1,500 and 2,500 XP respectively.
+
+Health increases every three minutes on the practice clock and stays capped from minute 30 onward.
+
+| Target | Starting HP | HP per step | Maximum HP |
+| --- | ---: | ---: | ---: |
+| All lane bricks | 400 | 410 | 4,500 |
+| Large buff pentagons | 800 | 820 | 9,000 |
+
+The four large pentagons grant 3,000 XP and respawn 120 seconds after defeat. **Indigo** gives 10% more movement speed and 20% faster reload. **Orange** hits slow enemy tanks by 10% for three seconds and add 15 damage once per projectile per enemy, or once a second per drone or body in sustained contact. Both buffs last 90 seconds and can coexist. The killer inherits the remaining time on each buff.
+
+### Sandbox controls and scores
+
+In Native, **T** toggles a live scoreboard in any game. It shows class, level, XP and seven equipment slots. 4v4 shows the two rosters separately. The original WASM client is unchanged.
+
+To enable the Native **Admin** button and **F2**, configure `SANDBOX_ADMIN_PASSWORD` on the server before startup. Leave it unset to disable the panel. Use a private password and WSS on shared hosts. Password authentication grants management rights for the current Sandbox connection. Only password holders can grant or revoke another player's management rights. Lock the panel or disconnect to end access.
+
+The panel controls arena size, shape population, FFA or team play, guest cheats, practice bots and bosses. Player controls include kicks and temporary 10-minute address bans with an unban action. An address shared with an administrator is protected. Bots spawned by the panel use the engine AI independently of policy training. The panel manages up to 16 of these bots.
+
+### Petal shop
+
+Press **Tab** while alive in Native to browse the 38 [Legacy petals](https://florrio.wiki.gg/zh/wiki/旧/花瓣) by rarity. Press **Tab** again or **Esc** to close the shop. Tank controls pause while the match continues. The seven equipment slots are empty in this preview. Purchases, stats and passive effects are not implemented.
 
 ### Room chat and AI rooms
 

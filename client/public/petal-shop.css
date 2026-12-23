@@ -1,0 +1,162 @@
+/* Native in-game shop. One em is one square in the catalogue. */
+#petal-shop {
+    --frame: #10222b;
+    --tile: clamp(48px, min(6.85vw, 10.35vh), 86px);
+    width: 13.5em;
+    max-width: calc(100% - 20px);
+    max-height: calc(100% - 24px);
+    box-sizing: border-box;
+    padding: 0;
+    border: .06em solid var(--frame);
+    border-radius: .23em;
+    background: #203640;
+    color: #fff;
+    font: 700 var(--tile)/1 var(--font);
+    overflow: hidden;
+    user-select: none;
+    box-shadow: 0 .08em 0 #0f1d26, 0 .25em .7em #06121d66, inset 0 0 0 .04em #395361;
+}
+#petal-shop[open] { display: flex; flex-direction: column; }
+#petal-shop::backdrop { background: rgb(13 24 33 / 54%); }
+#petal-shop * { box-sizing: border-box; }
+#petal-shop :is(h2, h3, ul, ol) { margin: 0; padding: 0; list-style: none; }
+#petal-shop svg { display: block; }
+#petal-shop .ps-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: .2em;
+    padding: .13em .31em;
+    background: #287f76;
+    background-image: linear-gradient(110deg, #329382, #236a68);
+    border-bottom: .05em solid var(--frame);
+    box-shadow: inset 0 .04em 0 #ffffff2b, inset 0 -.055em 0 #0002;
+}
+#petal-shop h2 {
+    display: flex;
+    align-items: center;
+    gap: .32em;
+    margin-right: auto;
+    font-size: .43em;
+    letter-spacing: -.02em;
+    color: #fffefa;
+    -webkit-text-stroke: .16em #153638;
+    paint-order: stroke fill;
+}
+#petal-shop h2 svg { width: 1.62em; }
+#petal-shop kbd {
+    font: inherit;
+    font-size: .205em;
+    color: #e1fffa;
+    padding: .26em .56em;
+    background: #1e585a;
+    border: .12em solid #85c7b9;
+    border-radius: .32em;
+    box-shadow: 0 .12em 0 #143b3f;
+}
+#petal-shop .ps-close {
+    width: .49em;
+    height: .49em;
+    font: inherit;
+    padding: .055em;
+    cursor: pointer;
+    background: #e35a59;
+    border: .045em solid #852f37;
+    border-radius: .095em;
+    box-shadow: inset 0 -.055em #b8323c;
+}
+#petal-shop .ps-close path { stroke: #fff; }
+#petal-shop .ps-close:hover { filter: brightness(1.15); }
+#petal-shop .ps-close:active { transform: translateY(2px); }
+#petal-shop .ps-close:focus-visible { outline: .025em solid #fffb; outline-offset: .025em; }
+#petal-shop .ps-catalogue {
+    display: grid;
+    grid-template-columns: 6.5em 5.4em;
+    justify-content: space-between;
+    padding: .24em .43em .34em;
+    row-gap: .25em;
+    overflow: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+    scrollbar-color: #63808c transparent;
+}
+.ps-tier[data-tier="Common"]    { --face: #7eef6d; --rim: #66c258; --accent: #91f480; }
+.ps-tier[data-tier="Unusual"]   { --face: #ffe65d; --rim: #cfba4b; --accent: #ffe67a; }
+.ps-tier[data-tier="Rare"]      { --face: #5e4de3; --rim: #4c3eb8; --accent: #aaa4ff; }
+.ps-tier[data-tier="Epic"]      { --face: #861fde; --rim: #6d19b4; --accent: #cf91ff; }
+.ps-tier[data-tier="Legendary"] { --face: #de1f1f; --accent: #ff8881; }
+.ps-tier[data-tier="Unique"]    { --face: #de1f65; --rim: #b41952; --accent: #ff80ae; }
+#petal-shop .ps-tier h3 {
+    display: flex;
+    align-items: center;
+    gap: .55em;
+    padding-bottom: .5em;
+    font-size: .245em;
+    color: var(--accent);
+    text-shadow: 0 .09em #071921;
+}
+.ps-tier h3::before {
+    content: "";
+    width: .49em;
+    height: .49em;
+    margin-left: .13em;
+    border: .11em solid var(--accent);
+    background: var(--face);
+    border-radius: .1em;
+    transform: rotate(45deg);
+}
+.ps-tier h3::after { content: ""; height: 2px; flex: 1; background: #425964; }
+.ps-items { display: grid; gap: .1em; grid-template-columns: repeat(6, 1em); }
+.ps-tier:nth-child(even) .ps-items { grid-template-columns: repeat(5, 1em); }
+.ps-item {
+    width: 1em;
+    height: 1em;
+    border-radius: .05em;
+    box-shadow: 0 .045em 0 #0d1e28;
+    transition: transform .11s ease-out;
+}
+.ps-item svg { width: 100%; height: 100%; }
+[data-tier="Legendary"] .ps-item { background-size: 100% 100%; }
+[data-tier="Legendary"] [aria-label="Antennae"] { background-image: url("./petals/legendary-antennae.png"); }
+[data-tier="Legendary"] [aria-label="Cactus"]   { background-image: url("./petals/legendary-cactus.webp"); }
+[data-tier="Legendary"] [aria-label="Egg"]      { background-image: url("./petals/legendary-egg.webp"); }
+[data-tier="Legendary"] [aria-label="Peas"]     { background-image: url("./petals/legendary-peas.webp"); }
+[data-tier="Legendary"] [aria-label="Stinger"]  { background-image: url("./petals/legendary-stinger.webp"); }
+[data-tier="Legendary"] [aria-label="Web"]      { background-image: url("./petals/legendary-web.webp"); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .ps-item:hover { transform: translateY(-.035em) scale(1.055); }
+}
+#petal-shop .ps-equipment {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: .43em;
+    border-top: .045em solid #10242d;
+    background: #172b35;
+    padding: .22em .3em .25em;
+    box-shadow: inset 0 .025em 0 #36505c;
+}
+#petal-shop .ps-equipment h3 { font-size: .25em; color: #d7e8e9; }
+.ps-slots { display: flex; gap: .12em; }
+.ps-slots li {
+    display: grid;
+    place-items: center;
+    width: 4em;
+    height: 4em;
+    font-size: .23em;
+    color: #7695a0;
+    background: #10232d;
+    border-radius: .38em;
+    border: .16em solid #405f6c;
+    box-shadow: inset 0 .24em .1em #0003;
+}
+@media (max-width: 680px) {
+    #petal-shop { width: 7.6em; --tile: min(12.2vw, 74px); }
+    #petal-shop .ps-catalogue { grid-template-columns: 1fr; padding-inline: .28em; row-gap: .32em; }
+    #petal-shop .ps-tier h3 { font-size: max(.25em, 14px); }
+    #petal-shop .ps-equipment { flex-direction: column; gap: .16em; }
+    #petal-shop .ps-equipment h3 { font-size: max(.25em, 13px); }
+    #petal-shop .ps-slots { font-size: .94em; gap: .08em; }
+    #petal-shop .ps-close { width: .65em; height: .65em; }
+}

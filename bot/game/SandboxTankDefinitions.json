@@ -2001,7 +2001,7 @@
                 "addon": null,
                 "bullet": {
                     "type": "rpg",
-                    "viewReach": 0.75,
+                    "viewReach": 0.375,
                     "sizeRatio": 0.85,
                     "health": 2,
                     "damage": 2,
