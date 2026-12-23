@@ -84,17 +84,24 @@ Rebuild the patched server and Native client together, then refresh open tabs. R
 
 Open **4v4** from the Native lobby or use `/?mode=4v4`. A player gets a seat on the smaller team when they spawn. Each team has four seats and players keep their seats through death until disconnecting. There is no countdown or win condition. The full Sandbox class tree is available through normal leveling. Sandbox cheats and admin commands are disabled.
 
-The blue base is in the southwest and the red base in the northeast. Three lanes connect them. The river runs through the three wave locations and maze walls divide the jungle. Neutral XP camps return 12 seconds after clearing. The first player spawn starts the practice clock.
+Three lanes connect the blue base in the southwest and the red base in the northeast. Each base measures 1,725 × 1,725 units. The arena uses the standard grid and team colors, with dark gray jungle walls on the minimap. Neutral jungle squares respawn 70 seconds after defeat. Ordinary jungle triangles and pentagons respawn after 12 seconds. The first player spawn starts the practice clock, which resets when the last player leaves.
 
 | Wave time | Bricks per team at each crossing |
 | --- | --- |
-| 0:40 to before 4:00 | Three squares |
-| 4:00 to before 10:00 | Two squares and a triangle |
-| 10:00 onward | A square, a triangle and a pentagon |
+| 0:45 through 3:45 | Three squares |
+| 4:30 through 9:45 | Two squares and a triangle |
+| 10:30 onward | A square, a triangle and a pentagon |
 
-Waves appear every 40 seconds and expire after 25 seconds. Only the opposing team can break them. Lane squares, triangles and pentagons have 1.3× normal size and grant 100, 300 and 500 XP respectively.
+Waves appear every 45 seconds and expire after 25 seconds. Only the opposing team can break them. Lane squares, triangles and pentagons have 1.3× normal size and grant 500, 1,500 and 2,500 XP respectively.
 
-The four large pentagons grant 3,000 XP and return after 100 seconds. They start at 200 HP and gain 260 every three minutes up to 1,500 at 15 minutes. Their HP cycle restarts every 30 minutes. **Indigo** gives 10% more movement speed and 20% faster reload. **Orange** hits slow enemy tanks by 10% for three seconds and add 15 damage once per projectile per enemy, or once a second per drone or body in sustained contact. Both buffs last 75 seconds and can coexist. The killer inherits the remaining time on each buff.
+Health increases every three minutes on the practice clock and stays capped from minute 30 onward.
+
+| Target | Starting HP | HP per step | Maximum HP |
+| --- | ---: | ---: | ---: |
+| All lane bricks | 400 | 410 | 4,500 |
+| Large buff pentagons | 800 | 820 | 9,000 |
+
+The four large pentagons grant 3,000 XP and respawn 120 seconds after defeat. **Indigo** gives 10% more movement speed and 20% faster reload. **Orange** hits slow enemy tanks by 10% for three seconds and add 15 damage once per projectile per enemy, or once a second per drone or body in sustained contact. Both buffs last 90 seconds and can coexist. The killer inherits the remaining time on each buff.
 
 ### Sandbox controls and scores
 

@@ -1,11 +1,13 @@
 // Practice arena. The four jungle sectors are rotations of the same hand-built
 // sector. Both diagonals and a continuous route around the perimeter stay open.
 module.exports = function fourArena({ ArenaEntity, TeamEntity, TeamBase, MazeWall, Square, Triangle, Pentagon, ObjectEntity, TankBody, Drone }) {
-    const unit = 400, half = 20 * unit, respawnTicks = 12 * 25;
-    const wavePeriod = 40 * 25, waveLifetime = 25 * 25;
-    const rewards = new Map([[Square, 100], [Triangle, 300], [Pentagon, 500]]);
+    const unit = 400, half = 20 * unit, baseSize = 1725;
+    const wavePeriod = 45 * 25, waveLifetime = 25 * 25;
+    const rewards = new Map([[Square, 500], [Triangle, 1500], [Pentagon, 2500]]);
     const colors = { indigo: 24, orange: 25 };
-    const duration = 75 * 25;
+    const duration = 90 * 25;
+    // Ten shared three-minute steps. Respawns use the room's age, not the camp's.
+    const scaledHealth = (age, start, cap) => start + (cap - start) * Math.min(10, Math.floor(age / (180 * 25))) / 10;
     const canPlay = t => TankBody.isTank(t) && t.hash && t.cameraEntity.cameraData.values.player === t &&
         !t.deletionAnimation && t.healthData.values.health > 0;
     // Left jungle, in 400-unit cells. Coordinates are rectangle bounds.
@@ -42,7 +44,7 @@ module.exports = function fourArena({ ArenaEntity, TeamEntity, TeamBase, MazeWal
             this.camps = [];
             for (const [i, team] of this.sides.entries()) {
                 const x = (i ? 17 : -17) * unit;
-                new TeamBase(game, team, x, -x, 2300, 2300, true, 0, 0);
+                new TeamBase(game, team, x, -x, baseSize, baseSize, true, 0, 0);
             }
             for (let turn = 0; turn < 4; turn++) {
                 for (const [x, y, u, v] of walls) {
@@ -71,14 +73,15 @@ module.exports = function fourArena({ ArenaEntity, TeamEntity, TeamBase, MazeWal
         }
         refill() {
             const now = this.game.tick;
-            this.lanes(now);
-            this.buffMonsters(now);
+            const age = this.startTick === null ? 0 : Math.max(0, now - this.startTick);
+            this.lanes(age);
+            this.buffMonsters(now, age);
             for (const t of this.affected) this.updateBuffs(t, now);
             for (const slot of this.camps) {
-                if (slot.shape?.hash) continue;
+                if (slot.shape?.hash && slot.shape.healthData.values.health > 0) continue;
                 if (slot.shape) {
                     slot.shape = null;
-                    slot.next = now + respawnTicks;
+                    slot.next = now + (slot.type === Square ? 70 : 12) * 25;
                 }
                 if (now < slot.next) continue;
                 const shape = slot.shape = new slot.type(this.game, false, false);
@@ -89,15 +92,12 @@ module.exports = function fourArena({ ArenaEntity, TeamEntity, TeamBase, MazeWal
                 shape.positionData.values.y = slot.y;
             }
         }
-        buffMonsters(now) {
-            const age = this.startTick === null ? 0 : Math.max(0, now - this.startTick);
-            // All camps share the practice clock, including monsters currently dead.
-            const step = Math.floor(age / (180 * 25)) % 10;
-            const max = 200 + Math.min(5, step) * 260;
+        buffMonsters(now, age) {
+            const max = scaledHealth(age, 800, 9000);
             for (const slot of this.buffCamps) {
                 if (slot.shape && (!slot.shape.hash || slot.shape.healthData.values.health <= 0)) {
                     slot.shape = null;
-                    slot.next = now + 100 * 25;
+                    slot.next = now + 120 * 25;
                 }
                 if (!slot.shape && now >= slot.next) {
                     const p = slot.shape = new Pentagon(this.game, true, false);
@@ -118,7 +118,7 @@ module.exports = function fourArena({ ArenaEntity, TeamEntity, TeamBase, MazeWal
                 if (hp.values.maxHealth !== max) {
                     const missing = hp.values.maxHealth - hp.values.health;
                     hp.maxHealth = max;
-                    hp.health = max === 200 ? 200 : Math.max(1, max - missing);
+                    hp.health = Math.max(1, max - missing);
                 }
             }
         }
@@ -212,13 +212,12 @@ module.exports = function fourArena({ ArenaEntity, TeamEntity, TeamBase, MazeWal
             for (const brick of this.wave) if (brick.hash) brick.delete();
             this.wave.length = 0;
         }
-        lanes(now) {
-            if (this.startTick === null) return;
-            const age = now - this.startTick;
+        lanes(age) {
             if (age < wavePeriod) return;
             if (age % wavePeriod === waveLifetime) this.clearWave();
             if (age % wavePeriod !== 0) return;
             this.clearWave();
+            const max = scaledHealth(age, 400, 4500);
             const types = age < 240 * 25 ? [Square, Square, Square] :
                 age < 600 * 25 ? [Square, Triangle, Square] : [Square, Pentagon, Triangle];
             for (const center of [-17 * unit, 0, 17 * unit]) {
@@ -232,6 +231,7 @@ module.exports = function fourArena({ ArenaEntity, TeamEntity, TeamBase, MazeWal
                         brick.positionData.values.y = center + offset + 210 * side;
                         brick.doIdleRotate = false;
                         brick.physicsData.values.size *= 1.3;
+                        brick.healthData.values.health = brick.healthData.values.maxHealth = max;
                         brick.physicsData.values.absorbtionFactor = 0;
                         brick.physicsData.values.flags |= 8; // noOwnTeamCollision
                         brick.styleData.values.color = team.teamData.values.teamColor;

@@ -82,6 +82,19 @@ test("4v4 starts immediately, limits each side to four, retains seats and blocks
     assert.equal(game.gamemode, "4v4");
     assert.equal(a.seats.size, 8);
     assert.deepEqual(a.sides.map(side => a.getTeamPlayers(side).length), [4, 4]);
+    for (const [i, side] of a.sides.entries()) {
+        const base = side.base;
+        assert.equal(base.physicsData.values.size, 1725);
+        assert.equal(base.physicsData.values.width, 1725);
+        assert.equal(base.styleData.values.color, 3 + i);
+        assert.equal(base.styleData.values.opacity, .1);
+        for (const player of a.getTeamPlayers(side)) {
+            for (const key of ["x", "y"]) {
+                const offset = Math.abs(player.positionData.values[key] - base.positionData.values[key]);
+                assert.ok(offset + player.physicsData.values.size <= 1725 / 2);
+            }
+        }
+    }
     assert.ok(!peers[8].client.camera.cameraData.player);
     assert.equal(peers[0].request("login", password), undefined);
     peers[0].send("game_set_level", "45");
@@ -118,6 +131,27 @@ test("4v4 starts immediately, limits each side to four, retains seats and blocks
     }
 });
 
+test("4v4 jungle squares respawn 70 seconds after death, other neutral camps still take 12 seconds", t => {
+    const { game, connect, engine } = adminGame(t, "", true);
+    const player = connect("blue").client.camera.cameraData.player;
+    const a = game.arena;
+    a.refill();
+    const square = a.camps.find(slot => slot.type === engine.Square);
+    const triangle = a.camps.find(slot => slot.type === engine.Triangle);
+    const start = game.tick;
+    for (const slot of [square, triangle]) slot.shape.receiveDamage(player, 1000);
+    a.refill();
+    for (const [slot, seconds] of [[triangle, 12], [square, 70]]) {
+        game.tick = start + seconds * 25 - 1;
+        a.refill();
+        assert.equal(slot.shape, null);
+        game.tick++;
+        a.refill();
+        assert.ok(slot.shape instanceof slot.type);
+        assert.equal(slot.shape.healthData.values.health, slot.shape.healthData.values.maxHealth);
+    }
+});
+
 test("T board reports authoritative XP, level and only owned slots in ordinary and team games", t => {
     for (const four of [false, true]) {
         const { connect } = adminGame(t, "", four);
@@ -138,7 +172,7 @@ test("T board reports authoritative XP, level and only owned slots in ordinary a
     }
 });
 
-test("4v4 spawns 18 opposing XP shapes at 40s, expires at 65s and upgrades waves at 4 and 10 minutes", t => {
+test("4v4 spawns 18 opposing XP shapes every 45s, expires them after 25s and upgrades the waves", t => {
     const { game, connect } = adminGame(t, "test-room", true);
     const blue = connect("blue").client.camera.cameraData.player;
     const red = connect("red").client.camera.cameraData.player;
@@ -148,34 +182,67 @@ test("4v4 spawns 18 opposing XP shapes at 40s, expires at 65s and upgrades waves
         a.refill();
         return a.wave.slice();
     };
-    assert.equal(wave(39).length, 0);
-    const first = wave(40);
+    assert.equal(wave(40).length, 0);
+    assert.equal(wave(44).length, 0);
+    const first = wave(45);
     assert.equal(first.length, 18);
-    assert.ok(first.every(e => e.scoreReward === 100 && e.physicsData.values.sides === 4));
+    assert.ok(first.every(e => e.scoreReward === 500 && e.physicsData.values.sides === 4));
     const brick = first[0];
     assert.equal(brick.physicsData.values.size, 55 * Math.SQRT1_2 * 1.3);
     assert.equal(brick.relationsData.team, blue.relationsData.team);
     brick.receiveDamage(blue, 1000);
     brick.receiveDamage(a.camps[0].shape, 1000);
-    assert.equal(brick.healthData.values.health, 10);
+    assert.equal(brick.healthData.values.health, 400);
     const score = red.cameraEntity.cameraData.values.score;
-    brick.receiveDamage(red, 1000);
-    assert.equal(red.cameraEntity.cameraData.values.score, score + 100);
-    assert.equal(wave(65).length, 0);
+    brick.receiveDamage(red, 10000);
+    assert.equal(red.cameraEntity.cameraData.values.score, score + 500);
+    assert.ok(wave(69).some(e => e.hash));
+    assert.equal(wave(70).length, 0);
     assert.ok(first.every(e => !e.hash));
-    assert.equal(red.cameraEntity.cameraData.values.score, score + 100);
-    for (const [time, expected] of [[80, [100, 100, 100]], [240, [100, 100, 300]], [600, [100, 300, 500]]]) {
+    assert.equal(red.cameraEntity.cameraData.values.score, score + 500);
+    assert.equal(wave(89).length, 0);
+    for (const [time, expected] of [[90, [500, 500, 500]], [225, [500, 500, 500]],
+        [270, [500, 500, 1500]], [585, [500, 500, 1500]], [630, [500, 1500, 2500]]]) {
         const items = wave(time);
         assert.equal(items.length, 18);
         for (const side of a.sides) {
             const own = items.filter(e => e.relationsData.team === side);
             assert.equal(own.length, 9);
-            for (let i = 0; i < 9; i += 3) assert.deepEqual(own.slice(i, i + 3).map(e => e.scoreReward).sort(), expected);
+            for (let i = 0; i < 9; i += 3) assert.deepEqual(own.slice(i, i + 3).map(e => e.scoreReward).sort((x, y) => x - y), expected);
         }
     }
 });
 
-test("4v4 buff camps scale, respawn and transfer only the remaining 75s effect after a kill", t => {
+test("4v4 lane and buff HP grow in 3-minute steps, cap at 30 minutes and reset on an empty room", t => {
+    const { game, connect } = adminGame(t, "", true);
+    const { client } = connect("blue");
+    const a = game.arena;
+    const at = seconds => {
+        game.tick = a.startTick + seconds * 25;
+        a.refill();
+    };
+    at(45);
+    const damaged = a.buffCamps[0].shape;
+    damaged.receiveDamage(client.camera.cameraData.player, 100);
+    at(179);
+    assert.equal(damaged.healthData.values.health, 700);
+    for (const [time, lane, buff] of [[180, 810, 1620], [360, 1220, 2440], [900, 2450, 4900],
+        [1755, 4090, 8180], [1800, 4500, 9000], [1845, 4500, 9000], [3600, 4500, 9000]]) {
+        at(time);
+        assert.equal(a.wave.length, 18);
+        assert.ok(a.wave.every(b => b.healthData.values.maxHealth === lane && b.healthData.values.health === lane));
+        assert.ok(a.buffCamps.every(c => c.shape.healthData.values.maxHealth === buff));
+        assert.equal(damaged.healthData.values.health, buff - 100);
+        assert.equal(a.buffCamps[1].shape.healthData.values.health, buff);
+    }
+    client.terminate();
+    a.refill();
+    assert.equal(a.startTick, null);
+    assert.equal(a.wave.length, 0);
+    assert.ok(a.buffCamps.every(c => c.shape.healthData.values.health === 800));
+});
+
+test("4v4 buff camps respawn after 120s and transfer only the remaining 90s effect after a kill", t => {
     const { game, connect } = adminGame(t, "test-room", true);
     const a = game.arena;
     const blue = connect("blue").client.camera.cameraData.player;
@@ -184,30 +251,24 @@ test("4v4 buff camps scale, respawn and transfer only the remaining 75s effect a
     assert.deepEqual(a.buffCamps.map(c => c.kind), ["indigo", "orange", "indigo", "orange"]);
     for (const { x, y, shape } of a.buffCamps) {
         assert.ok(a.isValidSpawnLocation(x, y));
-        assert.equal(shape.healthData.values.health, 200);
+        assert.equal(shape.healthData.values.health, 800);
         assert.equal(shape.scoreReward, 3000);
-    }
-    for (const [time, hp] of [[179, 200], [180, 460], [360, 720], [540, 980], [720, 1240], [899, 1240],
-        [900, 1500], [1799, 1500], [1800, 200], [1979, 200], [1980, 460]]) {
-        game.tick = a.startTick + time * 25;
-        a.refill();
-        assert.ok(a.buffCamps.every(c => c.shape.healthData.values.maxHealth === hp && c.shape.healthData.values.health === hp));
     }
     game.tick = a.startTick + 2700 * 25;
     a.refill();
-    assert.equal(a.buffCamps[0].shape.healthData.values.health, 1500);
+    assert.equal(a.buffCamps[0].shape.healthData.values.health, 9000);
     const [indigo, orange] = a.buffCamps;
     blue.cameraEntity.setLevel(45);
     red.cameraEntity.setLevel(45);
     const camera = blue.cameraEntity.cameraData.values;
     const speed = camera.movementSpeed, reload = blue.reloadTime, score = camera.score;
-    indigo.shape.receiveDamage(blue, 2000);
+    indigo.shape.receiveDamage(blue, 10000);
     assert.equal(camera.score, score + 3000);
-    orange.shape.receiveDamage(blue, 2000);
+    orange.shape.receiveDamage(blue, 10000);
     assert.equal(camera.score, score + 6000);
     assert.equal(camera.movementSpeed, speed * 1.1);
     assert.equal(blue.reloadTime, reload / 1.2);
-    const expiry = game.tick + 75 * 25;
+    const expiry = game.tick + 90 * 25;
     assert.equal(blue.campEffects.orange, expiry);
     a.refill();
     for (const key of ["orangeParticles", "indigoParticles"]) {
@@ -223,14 +284,20 @@ test("4v4 buff camps scale, respawn and transfer only the remaining 75s effect a
     assert.equal(red.campEffects.orange, expiry);
     assert.equal(red.campEffects.indigo, expiry);
     assert.equal(blue.campEffects, undefined);
+    game.tick = expiry - 1;
+    a.refill();
+    assert.equal(red.campEffects.orange, expiry);
     game.tick = expiry;
     a.refill();
     assert.equal(red.campEffects, undefined);
     assert.equal(red.reloadTime, reload);
     assert.equal(indigo.shape, null);
-    game.tick += 25 * 25;
+    game.tick += 30 * 25 - 1;
     a.refill();
-    assert.equal(indigo.shape.healthData.values.health, 1500);
+    assert.equal(indigo.shape, null);
+    game.tick++;
+    a.refill();
+    assert.equal(indigo.shape.healthData.values.health, 9000);
 });
 
 test("4v4 orange damage applies once per bullet and at 1s intervals on body or drone contact, slows for 3s", t => {
